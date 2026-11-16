@@ -23,12 +23,14 @@ app.get('/api/health', (req, res) => {
 app.use('/api/auth', require('./routes/auth.routes'));
 app.use('/api/users', require('./routes/user.routes'));
 app.use('/api/machines', require('./routes/machine.routes'));
-// app.use('/api/requests', require('./routes/request.routes'));
-// app.use('/api/quotes', require('./routes/quote.routes'));
-// app.use('/api/orders', require('./routes/order.routes'));
-// app.use('/api/reviews', require('./routes/review.routes'));
-// app.use('/api/disputes', require('./routes/dispute.routes'));
-// app.use('/api/admin', require('./routes/admin.routes'));
+app.use('/api/requests', require('./routes/request.routes'));
+app.use('/api/quotes', require('./routes/quote.routes'));
+app.use('/api/orders', require('./routes/order.routes'));
+app.use('/api/reviews', require('./routes/review.routes'));
+app.use('/api/disputes', require('./routes/dispute.routes'));
+app.use('/api/admin', require('./routes/admin.routes'));
+
+app.use('/uploads', express.static('uploads'));
 
 // Gestionnaire d'erreurs global
 app.use((err, req, res, next) => {
