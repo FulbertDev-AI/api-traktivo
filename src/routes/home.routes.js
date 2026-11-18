@@ -1,33 +1,55 @@
 const express = require('express');
+const { YeriaUI } = require('@numerum-tech/yeriasdk');
+const { protect } = require('../middlewares/auth');
+const machineRoutes = require('./machine.routes');
+const requestRoutes = require('./request.routes');
+const orderRoutes = require('./order.routes');
+const disputeRoutes = require('./dispute.routes');
+const { serveYeriaView } = require('../utils/yeria');
+
 const router = express.Router();
-const fs = require('fs');
-const path = require('path');
-const { YeriaUI, YeriaApp } = require('@numerum-tech/yeriasdk');
 
-// Initialisation de YeriaApp
-const privateKeyPath = path.resolve(process.cwd(), 'service_private.pem');
-const privateKey = fs.existsSync(privateKeyPath) ? fs.readFileSync(privateKeyPath, 'utf8') : '';
+const createHomeView = () => YeriaUI.createActionListView('yeria/home', 'Traktivo')
+    .setIntro('Location de machines agricoles au Togo. Choisissez une action pour continuer.')
+    .addAction('browse_machines', 'Parcourir', 'Voir les machines publiées')
+    .addAction('search_machine', 'Rechercher', 'Filtrer par usage, zone et tarif')
+    .addAction('new_machine', 'Devenir prestataire / Ajouter une machine', 'Publier un équipement')
+    .addAction('new_request', 'Créer une demande', 'Décrire les travaux agricoles recherchés')
+    .addAction('my_orders', 'Mes commandes', 'Consulter ses réservations')
+    .addAction('disputes', 'Signaler un litige', 'Déclarer un incident de location');
 
-const yeriaApp = new YeriaApp({
-    appId: process.env.YERIA_APP_ID,
-    baseUrl: process.env.YERIA_BASE_URL,
-    privateKey: privateKey,
-});
+const renderView = (view, res, next) => serveYeriaView(view, res, next);
 
-// Écran d'accueil principal (Menu de navigation visuel sous forme d'ActionListView)
-router.get('/yeria/home', (req, res) => {
-    const view = YeriaUI.createActionListView('home_menu_screen', 'Traktivo')
-        .setIntro('Retrouvez toutes les fonctionnalités de la plateforme Traktivo pour la location d\'équipements agricoles au Togo. Choisissez une action pour continuer.')
+router.get('/yeria/home', (req, res, next) =>
+    renderView(createHomeView(), res, next)
+);
 
-        // Ajout des boutons cliquables du menu principal selon ton cahier des charges
-        .addAction('browse_machines', 'Parcourir', 'Parcourir les machines et équipements disponibles', 'https://img.icons8.com/ios/50/tractor.png')
-        .addAction('search_machine', 'Rechercher', 'Retrouver une machine en fonction de votre localisation', 'https://img.icons8.com/ios/50/search--v1.png')
-        .addAction('new_machine', 'Devenir prestataire', 'Enregistrer et gérer vos machines sur la plateforme', 'https://img.icons8.com/ios/50/add-user-male.png')
-        .addAction('new_request', 'Créer une demande', 'Exprimer un besoin de location d\'équipements pour vos travaux', 'https://img.icons8.com/ios/50/document.png')
-        .addAction('my_orders', 'Mes commandes', 'Suivre l\'état de vos réservations et locations en cours', 'https://img.icons8.com/ios/50/checklist.png')
-        .addAction('disputes', 'Signaler un litige', 'Déclarer un problème ou un incident de location', 'https://img.icons8.com/ios/50/appointment-reminders.png');
-
-    return res.json(yeriaApp.serve(view));
+router.post('/yeria/home', async (req, res, next) => {
+    const actionCode = req.body.code || req.body.actionCode || req.body.action;
+    try {
+        switch (actionCode) {
+            case 'browse_machines':
+                return renderView(await machineRoutes.buildCatalogView(), res, next);
+            case 'search_machine':
+                return renderView(machineRoutes.buildMachineSearchView(), res, next);
+            case 'new_machine':
+                return renderView(machineRoutes.buildMachineFormView(), res, next);
+            case 'new_request':
+                return renderView(requestRoutes.buildRequestFormView(), res, next);
+            case 'my_orders':
+                return protect(req, res, () => {
+                    orderRoutes.buildOrdersListView(req.user._id)
+                        .then((view) => renderView(view, res, next))
+                        .catch(next);
+                });
+            case 'disputes':
+                return renderView(disputeRoutes.buildDisputeFormView(), res, next);
+            default:
+                return res.status(400).json({ error: 'Action de navigation inconnue.' });
+        }
+    } catch (error) {
+        return next(error);
+    }
 });
 
 module.exports = router;

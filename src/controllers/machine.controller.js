@@ -1,4 +1,5 @@
 const { Machine } = require('../models');
+const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 exports.createMachine = async (req, res, next) => {
     try {
@@ -24,13 +25,16 @@ exports.getPublicMachines = async (req, res, next) => {
         if (category) filter.category = category;
         if (region) filter.region = region;
         if (search) {
+            const keyword = escapeRegex(search);
             filter.$or = [
-                { name: { $regex: search, $options: 'i' } },
-                { brand: { $regex: search, $options: 'i' } }
+                { name: { $regex: keyword, $options: 'i' } },
+                { brand: { $regex: keyword, $options: 'i' } }
             ];
         }
 
-        const machines = await Machine.find(filter).populate('ownerId', 'fullName phone region');
+        const machines = await Machine.find(filter)
+            .select('name brand model category dailyRate currency region locality photos description conditions')
+            .sort({ createdAt: -1 });
         res.json(machines);
     } catch (error) {
         next(error);

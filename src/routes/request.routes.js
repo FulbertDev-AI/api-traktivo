@@ -1,48 +1,79 @@
 const express = require('express');
-const router = express.Router();
-const fs = require('fs');
-const path = require('path');
-const { YeriaUI, YeriaApp } = require('@numerum-tech/yeriasdk');
+const { YeriaUI } = require('@numerum-tech/yeriasdk');
 const requestController = require('../controllers/request.controller');
+const { protect, authorize } = require('../middlewares/auth');
 const validate = require('../middlewares/validate');
 const { createRequestSchema } = require('../validations/request.validation');
+const { serveYeriaView, serveControllerResult } = require('../utils/yeria');
 
-// Initialisation de YeriaApp
-const privateKeyPath = path.resolve(process.cwd(), 'service_private.pem');
-const privateKey = fs.existsSync(privateKeyPath) ? fs.readFileSync(privateKeyPath, 'utf8') : '';
+const router = express.Router();
 
-const yeriaApp = new YeriaApp({
-    appId: process.env.YERIA_APP_ID,
-    baseUrl: process.env.YERIA_BASE_URL,
-    privateKey: privateKey,
-});
+const workTypes = [
+    { label: 'Labour', value: 'LABOUR' },
+    { label: 'Semis', value: 'SEMIS' },
+    { label: 'Préparation du sol', value: 'PREPARATION_SOL' },
+    { label: 'Récolte', value: 'RECOLTE' },
+    { label: 'Autre', value: 'AUTRE' }
+];
 
-/* ==========================================================
- * 1. VUES YERIA (Interface Mobile - Demande de location)
- * ========================================================== */
+const createRequestFormView = () => YeriaUI.createFormView(
+    'requests/yeria/new',
+    'Nouvelle demande de location'
+)
+    .setIntro('Connectez-vous pour envoyer la demande. Décrivez le lieu, la durée et les travaux à réaliser.')
+    .addSelectField('workType', 'Travaux à effectuer', true, workTypes)
+    .addDateField('startDate', 'Date de début souhaitée', true)
+    .addNumberField('duration', 'Durée souhaitée (jours)', true)
+    .addNumberField('area', 'Superficie (hectares)', false)
+    .addTextField('region', 'Région du champ', true)
+    .addTextField('locality', 'Localité / canton', true)
+    .addTextField('details', 'Précisions sur le lieu', false)
+    .addTextField('notes', 'Informations complémentaires', false)
+    .submitButton('Envoyer la demande', 'POST');
 
-router.get('/yeria/new', (req, res) => {
-    const view = YeriaUI.createFormView('create_request_screen', 'Nouvelle Demande de Location')
-        .setIntro('Exprimez votre besoin en équipement agricole')
+const mapYeriaRequestBody = (req, res, next) => {
+    const duration = Number(req.body.duration);
+    const startDate = new Date(req.body.startDate);
+    if (!Number.isInteger(duration) || duration < 1 || Number.isNaN(startDate.getTime())) {
+        return res.status(400).json({ error: 'Date de début ou durée invalide.' });
+    }
 
-        .addTextField('machineCategory', 'Type de machine souhaité (ex: Labour, Semis)', true)
-        .addTextField('startDate', 'Date de début souhaitée (JJ/MM/AAAA)', true)
-        .addTextField('endDate', 'Date de fin souhaitée (JJ/MM/AAAA)', true)
-        .addTextField('duration', 'Durée estimée (en jours)', true)
-        .addTextField('location', 'Lieu d\'intervention (Ville / Canton / Coordonnées)', true)
+    const endDate = new Date(startDate);
+    endDate.setDate(endDate.getDate() + duration - 1);
+    req.body = {
+        ...req.body,
+        fieldLocation: {
+            region: req.body.region,
+            locality: req.body.locality,
+            details: req.body.details
+        },
+        endDate: endDate.toISOString(),
+        area: req.body.area ? Number(req.body.area) : undefined
+    };
+    next();
+};
 
-        .submitButton('Envoyer la demande', 'POST');
+const renderRequestForm = (req, res, next) =>
+    serveYeriaView(createRequestFormView(), res, next);
 
-    return res.json(yeriaApp.serve(view));
-});
+router.get(['/requests/yeria/new', '/yeria/requests/new'], renderRequestForm);
+router.post(
+    ['/requests/yeria/new', '/yeria/requests/new'],
+    protect,
+    authorize('FARMER'),
+    mapYeriaRequestBody,
+    validate(createRequestSchema),
+    serveControllerResult(
+        requestController.createRequest,
+        'Demande envoyée',
+        'Votre demande de location a été enregistrée.'
+    )
+);
 
+router.post('/requests', protect, authorize('FARMER'), validate(createRequestSchema), requestController.createRequest);
+router.get('/requests/my-requests', protect, authorize('FARMER'), requestController.getMyRequests);
+router.get('/requests/available-for-owner', protect, authorize('OWNER'), requestController.getRequestsForOwner);
 
-/* ==========================================================
- * 2. ROUTES API CLASSIQUES
- * ========================================================== */
-
-router.post('/', validate(createRequestSchema), requestController.createRequest);
-router.get('/my-requests', requestController.getMyRequests);
-router.get('/available-for-owner', requestController.getRequestsForOwner);
+router.buildRequestFormView = createRequestFormView;
 
 module.exports = router;

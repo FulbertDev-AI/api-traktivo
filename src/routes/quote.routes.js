@@ -1,60 +1,103 @@
 const express = require('express');
-const router = express.Router();
-const fs = require('fs');
-const path = require('path');
-const { YeriaUI, YeriaApp } = require('@numerum-tech/yeriasdk');
+const { YeriaUI } = require('@numerum-tech/yeriasdk');
+const { Quote } = require('../models');
 const quoteController = require('../controllers/quote.controller');
+const { protect, authorize } = require('../middlewares/auth');
 const validate = require('../middlewares/validate');
 const { createQuoteSchema } = require('../validations/quote.validation');
+const { serveYeriaView, serveControllerResult } = require('../utils/yeria');
 
-// Initialisation de YeriaApp
-const privateKeyPath = path.resolve(process.cwd(), 'service_private.pem');
-const privateKey = fs.existsSync(privateKeyPath) ? fs.readFileSync(privateKeyPath, 'utf8') : '';
+const router = express.Router();
 
-const yeriaApp = new YeriaApp({
-    appId: process.env.YERIA_APP_ID,
-    baseUrl: process.env.YERIA_BASE_URL,
-    privateKey: privateKey,
-});
+const createQuoteFormView = () => YeriaUI.createFormView(
+    'quotes/yeria/new',
+    'Émettre un devis'
+)
+    .setIntro('Connectez-vous en tant que prestataire pour proposer un prix et des conditions claires.')
+    .addTextField('requestId', 'Identifiant de la demande', true)
+    .addTextField('machineId', 'Identifiant de la machine', true)
+    .addNumberField('days', 'Nombre de jours', true)
+    .addNumberField('basePricePerDay', 'Prix journalier de base (XOF)', true)
+    .addNumberField('transportFee', 'Frais de transport (XOF)', false)
+    .addNumberField('operatorFee', 'Frais d’opérateur (XOF)', false)
+    .addNumberField('fuelFee', 'Frais de carburant (XOF)', false)
+    .addTextField('conditions', 'Conditions et précisions', false)
+    .submitButton('Envoyer le devis', 'POST');
 
-/* ==========================================================
- * 1. VUES YERIA (Interface Mobile - Devis)
- * ========================================================== */
+const createQuoteResponseFormView = (quote, viewId = `quotes/yeria/${quote._id}/respond`) => YeriaUI.createFormView(
+    viewId,
+    `Répondre au devis ${quote.reference}`
+)
+    .setIntro([
+        quote.machineId?.name,
+        `${quote.days} jour(s) à ${Number(quote.basePricePerDay).toLocaleString('fr-FR')} XOF / jour`,
+        `Total proposé : ${Number(quote.totalAmount).toLocaleString('fr-FR')} XOF`
+    ].filter(Boolean).join(' • '))
+    .addSelectField('decision', 'Votre décision', true, [
+        { label: 'Accepter', value: 'accept' },
+        { label: 'Refuser', value: 'reject' }
+    ])
+    .addTextField('comment', 'Motif ou commentaire (facultatif)', false)
+    .submitButton('Confirmer', 'POST');
 
-// Vue pour le propriétaire : Établir un devis
-router.get('/yeria/new', (req, res) => {
-    const view = YeriaUI.createFormView('create_quote_screen', 'Établir un Devis')
-        .setIntro('Proposez votre tarif et vos conditions pour la location')
+const renderQuoteForm = (req, res, next) =>
+    serveYeriaView(createQuoteFormView(), res, next);
 
-        .addNumberField('amount', 'Montant proposé (FCFA)', true)
-        .addTextField('message', 'Message ou conditions particulières', false)
+const renderQuoteResponseForm = (viewId) => async (req, res, next) => {
+    try {
+        const quote = await Quote.findOne({
+            _id: req.params.id,
+            farmerId: req.user._id
+        }).populate('machineId', 'name').lean();
+        if (!quote) return res.status(404).json({ error: 'Devis introuvable.' });
+        return serveYeriaView(createQuoteResponseFormView(quote, viewId), res, next);
+    } catch (error) {
+        return next(error);
+    }
+};
 
-        .submitButton('Envoyer le devis', 'POST');
+router.get(['/quotes/yeria/new', '/yeria/quotes/new'], renderQuoteForm);
+router.get('/quotes/yeria/:id/respond', protect, renderQuoteResponseForm());
+router.get('/yeria/:id/respond', protect, (req, res, next) =>
+    renderQuoteResponseForm(`yeria/${req.params.id}/respond`)(req, res, next)
+);
+router.post(
+    ['/quotes/yeria/new', '/yeria/quotes/new'],
+    protect,
+    authorize('OWNER'),
+    validate(createQuoteSchema),
+    serveControllerResult(
+        quoteController.createQuote,
+        'Devis envoyé',
+        'Votre proposition a été transmise au demandeur.'
+    )
+);
+const respondToQuote = (req, res, next) => {
+    if (req.body.decision === 'accept') {
+        return serveControllerResult(
+            quoteController.acceptQuote,
+            'Devis accepté',
+            'La réservation a été créée et reste à régler selon les étapes prévues.'
+        )(req, res, next);
+    }
+    if (req.body.decision === 'reject') {
+        req.body.reason = req.body.comment;
+        return serveControllerResult(
+            quoteController.rejectQuote,
+            'Devis refusé',
+            'Votre réponse a été enregistrée.'
+        )(req, res, next);
+    }
+    return res.status(400).json({ error: 'Choisissez une décision valide.' });
+};
+router.post('/quotes/yeria/:id/respond', protect, respondToQuote);
+router.post('/yeria/:id/respond', protect, respondToQuote);
 
-    return res.json(yeriaApp.serve(view));
-});
+router.post('/quotes', protect, authorize('OWNER'), validate(createQuoteSchema), quoteController.createQuote);
+router.patch('/quotes/:id/accept', protect, quoteController.acceptQuote);
+router.patch('/quotes/:id/reject', protect, quoteController.rejectQuote);
 
-// Vue pour l'agriculteur : Répondre à un devis (Accepté / Refusé) sous forme de texte simple
-router.get('/yeria/:id/respond', (req, res) => {
-    const quoteId = req.params.id;
-    const view = YeriaUI.createFormView('respond_quote_screen', `Gestion du devis #${quoteId}`)
-        .setIntro('Examinez la proposition tarifaire et indiquez votre décision')
-
-        .addTextField('decision', 'Votre décision (Écrire "accept" ou "reject")', true)
-        .addTextField('comment', 'Commentaire ou motif (optionnel)', false)
-
-        .submitButton('Confirmer la décision', 'POST');
-
-    return res.json(yeriaApp.serve(view));
-});
-
-
-/* ==========================================================
- * 2. ROUTES API CLASSIQUES
- * ========================================================== */
-
-router.post('/', validate(createQuoteSchema), quoteController.createQuote);
-router.patch('/:id/accept', quoteController.acceptQuote);
-router.patch('/:id/reject', quoteController.rejectQuote);
+router.buildQuoteFormView = createQuoteFormView;
+router.buildQuoteResponseFormView = createQuoteResponseFormView;
 
 module.exports = router;

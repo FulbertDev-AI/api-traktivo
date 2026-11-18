@@ -5,8 +5,8 @@ const machineSchema = z.object({
     category: z.enum(['LABOUR', 'SEMIS', 'PREPARATION_SOL', 'RECOLTE', 'TRANSPORT', 'AUTRE']),
     brand: z.string().optional(),
     model: z.string().optional(),
-    powerCV: z.number().min(0).optional(),
-    dailyRate: z.number().min(1000, 'Le tarif journalier doit être d\'au moins 1000 FCFA'),
+    powerCV: z.coerce.number().min(0).optional(),
+    dailyRate: z.coerce.number().int().min(1000, 'Le tarif journalier doit être d\'au moins 1000 FCFA'),
     region: z.string().min(2, 'La région est requise'),
     locality: z.string().min(2, 'La localité est requise'),
     description: z.string().max(1000).optional(),
@@ -15,9 +15,10 @@ const machineSchema = z.object({
         fuel: z.boolean().optional()
     }).optional(),
     additionalFees: z.object({
-        transport: z.number().min(0).optional(),
-        operator: z.number().min(0).optional()
-    }).optional()
+        transport: z.coerce.number().min(0).optional(),
+        operator: z.coerce.number().min(0).optional()
+    }).optional(),
+    conditions: z.string().max(500).optional()
 });
 
 module.exports = { machineSchema };
