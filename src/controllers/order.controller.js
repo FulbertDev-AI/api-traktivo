@@ -20,6 +20,9 @@ exports.getMyOrders = async (req, res, next) => {
 exports.declarePayment = async (req, res, next) => {
     try {
         const { mode, reference, notes } = req.body; // mode: 'CASH' | 'MOBILE_MONEY'
+        if (!['CASH', 'MOBILE_MONEY'].includes(mode)) {
+            return res.status(400).json({ error: 'Mode de paiement invalide' });
+        }
         const order = await Order.findById(req.params.id);
 
         if (!order) return res.status(404).json({ error: 'Commande introuvable' });
@@ -31,7 +34,6 @@ exports.declarePayment = async (req, res, next) => {
 
         // Mise à jour de la commande
         order.declarativePaymentStatus = mode === 'CASH' ? 'DECLARED_CASH' : 'DECLARED_MOBILE_MONEY';
-        order.status = 'COMPLETED'; // On suppose que le paiement déclare la fin de prestation
         await order.save();
 
         // Création de l'enregistrement de paiement déclaratif

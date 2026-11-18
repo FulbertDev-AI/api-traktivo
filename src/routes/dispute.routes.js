@@ -1,42 +1,51 @@
 const express = require('express');
-const router = express.Router();
-const fs = require('fs');
-const path = require('path');
-const { YeriaUI, YeriaApp } = require('@numerum-tech/yeriasdk');
+const { YeriaUI } = require('@numerum-tech/yeriasdk');
 const disputeController = require('../controllers/dispute.controller');
+const { protect, authorize } = require('../middlewares/auth');
+const { serveYeriaView, serveControllerResult } = require('../utils/yeria');
 
-// Initialisation de YeriaApp
-const privateKeyPath = path.resolve(process.cwd(), 'service_private.pem');
-const privateKey = fs.existsSync(privateKeyPath) ? fs.readFileSync(privateKeyPath, 'utf8') : '';
+const router = express.Router();
 
-const yeriaApp = new YeriaApp({
-    appId: process.env.YERIA_APP_ID,
-    baseUrl: process.env.YERIA_BASE_URL,
-    privateKey: privateKey,
-});
+const createDisputeFormView = (orderId) => {
+    const view = YeriaUI.createFormView(
+    'disputes/yeria/new',
+    'Signaler un litige'
+)
+    .setIntro('Connectez-vous avec un compte participant à la commande pour déclarer un incident.')
+    .addSelectField('category', 'Type d’incident', true, [
+        { label: 'Prestation non réalisée', value: 'NON_PERFORMANCE' },
+        { label: 'Dommage', value: 'DAMAGE' },
+        { label: 'Facturation excessive', value: 'OVERCHARGING' },
+        { label: 'Comportement', value: 'BEHAVIOR' },
+        { label: 'Autre', value: 'OTHER' }
+    ]);
 
-/* ==========================================================
- * 1. VUES YERIA (Interface Mobile - Gestion des Litiges)
- * ========================================================== */
+    if (orderId) {
+        view.addHiddenField('orderId', 'Commande', orderId);
+    } else {
+        view.addTextField('orderId', 'Identifiant de la commande', true);
+    }
+    return view
+        .addTextField('description', 'Description détaillée', true)
+        .submitButton('Soumettre le signalement', 'POST');
+};
 
-router.get('/yeria/new', (req, res) => {
-    const view = YeriaUI.createFormView('create_dispute_screen', 'Signaler un litige')
-        .setIntro('Expliquez le problème rencontré lors de la location')
+router.get(['/disputes/yeria/new', '/yeria/disputes/new'], (req, res, next) =>
+    serveYeriaView(createDisputeFormView(req.query.orderId), res, next)
+);
+router.post(
+    ['/disputes/yeria/new', '/yeria/disputes/new'],
+    protect,
+    serveControllerResult(
+        disputeController.createDispute,
+        'Signalement envoyé',
+        'Votre déclaration de litige a été enregistrée pour examen.'
+    )
+);
 
-        .addTextField('subject', 'Objet du litige (ex: Panne, Retard, Non-conformité)', true)
-        .addTextField('description', 'Description détaillée du problème', true)
+router.post('/disputes', protect, disputeController.createDispute);
+router.patch('/disputes/:id', protect, authorize('ADMIN'), disputeController.updateDispute);
 
-        .submitButton('Soumettre le litige', 'POST');
-
-    return res.json(yeriaApp.serve(view));
-});
-
-
-/* ==========================================================
- * 2. ROUTES API CLASSIQUES
- * ========================================================== */
-
-router.post('/', disputeController.createDispute);
-router.patch('/:id', disputeController.updateDispute);
+router.buildDisputeFormView = createDisputeFormView;
 
 module.exports = router;

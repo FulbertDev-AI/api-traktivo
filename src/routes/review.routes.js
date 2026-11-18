@@ -1,34 +1,25 @@
 const express = require('express');
 const router = express.Router();
-const fs = require('fs');
-const path = require('path');
-const { YeriaUI, YeriaApp } = require('@numerum-tech/yeriasdk');
+const { YeriaUI } = require('@numerum-tech/yeriasdk');
 const reviewController = require('../controllers/review.controller');
-
-// Initialisation de YeriaApp
-const privateKeyPath = path.resolve(process.cwd(), 'service_private.pem');
-const privateKey = fs.existsSync(privateKeyPath) ? fs.readFileSync(privateKeyPath, 'utf8') : '';
-
-const yeriaApp = new YeriaApp({
-    appId: process.env.YERIA_APP_ID,
-    baseUrl: process.env.YERIA_BASE_URL,
-    privateKey: privateKey,
-});
+const { protect } = require('../middlewares/auth');
+const { serveYeriaView, serveControllerResult } = require('../utils/yeria');
 
 /* ==========================================================
  * 1. VUES YERIA (Interface Mobile - Avis et Évaluations)
  * ========================================================== */
 
-router.get('/yeria/new', (req, res) => {
-    const view = YeriaUI.createFormView('create_review_screen', 'Laisser un avis')
+router.get('/yeria/new', (req, res, next) => {
+    const view = YeriaUI.createFormView('reviews/yeria/new', 'Laisser un avis')
         .setIntro('Partagez votre expérience sur la location de la machine')
 
+        .addTextField('orderId', 'Identifiant de la commande', true)
         .addNumberField('rating', 'Note sur 5 (ex: 5)', true)
         .addTextField('comment', 'Votre commentaire ou retour d\'expérience', true)
 
         .submitButton('Envoyer l\'avis', 'POST');
 
-    return res.json(yeriaApp.serve(view));
+    return serveYeriaView(view, res, next);
 });
 
 
@@ -36,6 +27,11 @@ router.get('/yeria/new', (req, res) => {
  * 2. ROUTES API CLASSIQUES
  * ========================================================== */
 
-router.post('/', reviewController.createReview);
+router.post(
+    '/yeria/new',
+    protect,
+    serveControllerResult(reviewController.createReview, 'Avis enregistré', 'Votre avis a été enregistré.')
+);
+router.post('/', protect, reviewController.createReview);
 
 module.exports = router;

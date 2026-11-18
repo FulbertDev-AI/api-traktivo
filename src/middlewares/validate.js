@@ -1,12 +1,11 @@
 const validate = (schema, source = 'body') => {
     return (req, res, next) => {
         try {
-            const dataToValidate = req[source];
-            schema.parse(dataToValidate);
+            req[source] = schema.parse(req[source]);
             next();
         } catch (error) {
-            // Zod renvoie des erreurs formatées, on les nettoie pour l'API
-            const errors = error.errors.map(err => ({
+            if (!error.issues) return next(error);
+            const errors = error.issues.map(err => ({
                 field: err.path.join('.'),
                 message: err.message
             }));
