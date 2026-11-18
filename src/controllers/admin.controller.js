@@ -39,3 +39,39 @@ exports.updateMachineStatus = async (req, res, next) => {
         next(error);
     }
 };
+
+exports.getAllUsers = async (req, res, next) => {
+    try {
+        const users = await User.find()
+            .select('-password')
+            .sort({ createdAt: -1 });
+        res.json(users);
+    } catch (error) {
+        next(error);
+    }
+};
+
+exports.updateUserStatus = async (req, res, next) => {
+    try {
+        const { status } = req.body;
+        const user = await User.findByIdAndUpdate(
+            req.params.id,
+            { status },
+            { new: true }
+        ).select('-password');
+        res.json({ message: 'Statut mis à jour', user });
+    } catch (error) {
+        next(error);
+    }
+};
+
+exports.getAllMachines = async (req, res, next) => {
+    try {
+        const machines = await require('../models/Machine').find()
+            .populate('ownerId', 'fullName phone')
+            .sort({ createdAt: -1 });
+        res.json(machines);
+    } catch (error) {
+        next(error);
+    }
+};

@@ -5,6 +5,10 @@ const rateLimit = require('express-rate-limit');
 
 const app = express();
 
+// Importation des routes de Home
+const homeRoutes = require('./routes/home.routes');
+app.use('/api', homeRoutes);
+
 // Sécurité & CORS
 app.use(helmet());
 app.use(cors({ origin: process.env.CLIENT_URL || '*', credentials: true }));
@@ -18,6 +22,7 @@ app.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 100 }));
 app.get('/api/health', (req, res) => {
     res.json({ status: 'OK', service: 'Traktivo API', timestamp: new Date() });
 });
+
 
 // Routes (seront ajoutées à l'étape 1.4)
 app.use('/api/auth', require('./routes/auth.routes'));
