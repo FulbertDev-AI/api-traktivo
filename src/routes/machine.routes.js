@@ -32,7 +32,7 @@ const createMachineFormView = () => YeriaUI.createFormView(
     'machines/yeria/new',
     'Ajouter une machine'
 )
-    .setIntro('Connectez-vous en tant que prestataire pour publier votre équipement agricole.')
+    .setIntro('Renseignez les informations de votre équipement agricole pour le publier.')
     .addTextField('name', 'Nom de la machine', true)
     .addTextField('brand', 'Marque', true)
     .addTextField('model', 'Modèle', true)
@@ -92,16 +92,46 @@ const findMachines = async (filters = {}) => {
 };
 
 const createCatalogView = async (filters = {}) => {
+    const hasFilters = Boolean(filters.keyword || filters.category || filters.region || filters.maxRate);
     const machines = await findMachines(filters);
     const view = YeriaUI.createActionListView(
         'machines/yeria/catalog',
-        filters.keyword || filters.category || filters.region || filters.maxRate
-            ? 'Résultats de recherche'
-            : 'Catalogue des machines'
-    ).setIntro('Choisissez une machine pour consulter sa fiche et demander une location.');
+        hasFilters ? 'Résultats de recherche' : 'Catalogue des machines'
+    ).setIntro(
+        machines.length
+            ? 'Choisissez une machine pour consulter sa fiche et demander une location.'
+            : hasFilters
+                ? 'Aucune machine ne correspond à vos critères actuels.'
+                : 'Aucune machine publiée pour le moment.'
+    );
 
     if (machines.length === 0) {
-        view.addAction('no-machines', 'Aucune machine disponible', 'Modifiez vos filtres ou réessayez plus tard.', undefined, true);
+        view.addAction(
+            'no-machines',
+            hasFilters ? 'Aucun résultat trouvé' : 'Aucune machine publiée',
+            hasFilters
+                ? 'Essayez d’élargir votre recherche ou ajoutez un équipement.'
+                : 'Ajoutez une machine ou créez une demande de location.',
+            undefined,
+            true
+        );
+        view.addAction(
+            'catalog_add_machine',
+            'Ajouter une machine',
+            'Publier un tracteur, motoculteur ou outil agricole'
+        );
+        if (hasFilters) {
+            view.addAction(
+                'catalog_reset_search',
+                'Réinitialiser les filtres',
+                'Afficher toutes les machines disponibles'
+            );
+        }
+        view.addAction(
+            'catalog_new_request',
+            'Créer une demande de location',
+            'Exprimer un besoin pour vos travaux agricoles'
+        );
         return view;
     }
 
@@ -139,10 +169,12 @@ const createMachineCard = (machine) => {
         view.setImage(publicImageUrl(machine.photos[0]), `Photo de ${machine.name}`);
     }
     if (machine.conditions) view.addSection('Conditions de location', machine.conditions);
-    view.addAction('Créer une demande de location', 'GET', {
-        href: `${process.env.YERIA_BASE_URL.replace(/\/+$/, '')}/requests/yeria/new`,
-        variant: 'primary'
-    });
+    if (process.env.YERIA_BASE_URL) {
+        view.addAction('Créer une demande de location', 'GET', {
+            href: `${process.env.YERIA_BASE_URL.replace(/\/+$/, '')}/requests/yeria/new?machineId=${machine._id}`,
+            variant: 'primary'
+        });
+    }
     return view;
 };
 
@@ -157,7 +189,28 @@ const renderCatalog = async (req, res, next) => {
 
 const renderCatalogAction = async (req, res, next) => {
     try {
-        const code = req.body.code || req.body.actionCode || req.body.action;
+        const body = req.body || {};
+        const code = body.code || body.actionCode || body.action || '';
+
+        if (code === 'catalog_add_machine') {
+            return serveYeriaView(createMachineFormView(), res, next);
+        }
+        if (code === 'catalog_reset_search') {
+            return serveYeriaView(await createCatalogView({}), res, next);
+        }
+        if (code === 'catalog_new_request') {
+            const requestRoutes = require('./request.routes');
+            const requestView = typeof requestRoutes.buildRequestFormView === 'function'
+                ? await requestRoutes.buildRequestFormView()
+                : null;
+            if (requestView) {
+                return serveYeriaView(requestView, res, next);
+            }
+        }
+        if (code === 'no-machines') {
+            return res.status(204).end();
+        }
+
         const machineId = typeof code === 'string' ? code.replace(/^machine:/, '') : '';
         if (!/^[a-f\d]{24}$/i.test(machineId)) {
             return renderCatalog(req, res, next);
@@ -167,7 +220,7 @@ const renderCatalogAction = async (req, res, next) => {
             .select('name brand model category dailyRate currency region locality photos description conditions')
             .lean();
         if (!machine) {
-            return res.status(404).json({ error: 'Cette machine n’est plus disponible.' });
+            return serveYeriaView(await createCatalogView(req.query), res, next);
         }
 
         return serveYeriaView(createMachineCard(machine), res, next);
@@ -193,8 +246,6 @@ router.get(['/machines/yeria/new', '/yeria/new'], (req, res, next) =>
 );
 router.post(
     ['/machines/yeria/new', '/yeria/new'],
-    protect,
-    authorize('OWNER'),
     upload.array('photos', 5),
     (req, res, next) => {
         if (!req.files?.length) {
@@ -219,5 +270,21 @@ router.delete('/machines/:id', protect, authorize('OWNER'), machineController.de
 router.buildMachineFormView = createMachineFormView;
 router.buildMachineSearchView = createMachineSearchView;
 router.buildCatalogView = createCatalogView;
+
+const resolveMachineCardByCode = async (code) => {
+    const machineId = typeof code === 'string' ? code.replace(/^machine:/, '') : '';
+    if (!/^[a-f\d]{24}$/i.test(machineId)) {
+        return createCatalogView({});
+    }
+    const machine = await Machine.findOne({ _id: machineId, status: 'PUBLISHED' })
+        .select('name brand model category dailyRate currency region locality photos description conditions')
+        .lean();
+    if (!machine) {
+        return createCatalogView({});
+    }
+    return createMachineCard(machine);
+};
+
+router.resolveMachineCardByCode = resolveMachineCardByCode;
 
 module.exports = router;
