@@ -27,14 +27,17 @@ exports.declarePayment = async (req, res, next) => {
 
         if (!order) return res.status(404).json({ error: 'Commande introuvable' });
 
-        // Seul le propriétaire ou l'agriculteur de la commande peut déclarer
-        if (order.farmerId.toString() !== req.user._id.toString() && order.ownerId.toString() !== req.user._id.toString()) {
+        // Seul le propriétaire ou l'agriculteur de la commande peut déclarer (ou un ADMIN)
+        const isParticipant = order.farmerId.toString() === req.user._id.toString()
+            || order.ownerId.toString() === req.user._id.toString();
+        if (!isParticipant && !req.user.roles.includes('ADMIN')) {
             return res.status(403).json({ error: 'Non autorisé' });
         }
 
-        // Mise à jour de la commande
-        order.declarativePaymentStatus = mode === 'CASH' ? 'DECLARED_CASH' : 'DECLARED_MOBILE_MONEY';
-        await order.save();
+        const existingPayment = await Payment.findOne({ orderId: order._id });
+        if (existingPayment) {
+            return res.status(409).json({ error: 'Un paiement a déjà été déclaré pour cette commande' });
+        }
 
         // Création de l'enregistrement de paiement déclaratif
         await Payment.create({

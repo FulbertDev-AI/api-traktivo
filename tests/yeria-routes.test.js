@@ -1,4 +1,5 @@
 const request = require('supertest');
+process.env.CLIENT_URL = 'http://localhost:3000';
 
 jest.mock('@numerum-tech/yeriasdk', () => {
     const createView = (type, id, title) => {
@@ -119,5 +120,30 @@ describe('Yeria mobile routes', () => {
         ]);
 
         expect(responses.map(({ status }) => status)).toEqual([401, 401, 401]);
+    });
+
+    test('restricts admin routes to authenticated users', async () => {
+        const responses = await Promise.all([
+            request(app).get('/api/admin/payments'),
+            request(app).get('/api/admin/export?type=payments')
+        ]);
+
+        expect(responses.map(({ status }) => status)).toEqual([401, 401]);
+    });
+
+    test('allows the configured web origin and credentials in CORS', async () => {
+        const response = await request(app)
+            .options('/api/admin/payments')
+            .set('Origin', 'http://localhost:3000')
+            .set('Access-Control-Request-Method', 'GET');
+
+        expect(response.headers['access-control-allow-origin']).toBe('http://localhost:3000');
+        expect(response.headers['access-control-allow-credentials']).toBe('true');
+
+        const rejectedOrigin = await request(app)
+            .options('/api/admin/payments')
+            .set('Origin', 'https://untrusted.example')
+            .set('Access-Control-Request-Method', 'GET');
+        expect(rejectedOrigin.headers['access-control-allow-origin']).toBeUndefined();
     });
 });
