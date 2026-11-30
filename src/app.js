@@ -1,3 +1,4 @@
+
 const express = require('express');
 const path = require('path');
 const cors = require('cors');
@@ -5,36 +6,148 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 
 const app = express();
-const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:3000')
+
+/**
+ * Configuration des origines autorisées.
+ */
+const allowedOrigins = (
+    process.env.CLIENT_URL || 'http://localhost:3000'
+)
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
 
-// Sécurité & CORS (autorise le chargement des icônes/images depuis l'app mobile et ngrok)
-app.use(helmet({
-    crossOriginResourcePolicy: { policy: 'cross-origin' }
-}));
-app.use(cors({
-    origin: (origin, callback) => {
-        if (!origin || allowedOrigins.includes(origin)) {
-            return callback(null, true);
+/**
+ * Sécurité HTTP.
+ */
+app.use(
+    helmet({
+        crossOriginResourcePolicy: {
+            policy: 'cross-origin'
         }
-        return callback(null, false);
-    },
-    credentials: true
-}));
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true }));
+    })
+);
 
-// Rate limiting global
-app.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 100 }));
+/**
+ * Configuration CORS.
+ */
+app.use(
+    cors({
+        origin: (origin, callback) => {
+            if (!origin || allowedOrigins.includes(origin)) {
+                return callback(null, true);
+            }
 
-// Health check
+            return callback(null, false);
+        },
+        credentials: true
+    })
+);
+
+/**
+ * =========================================================
+ * FICHIERS STATIQUES
+ * =========================================================
+ *
+ * Les fichiers statiques sont déclarés avant les routeurs
+ * et le rate limiter.
+ *
+ * Les chemins sont calculés à partir du dossier contenant
+ * ce fichier app.js.
+ */
+
+// Répertoire des icônes Yeria.
+const iconsPath = path.resolve(
+    __dirname,
+    '..',
+    'public',
+    'icons'
+);
+
+// Icônes accessibles sans préfixe API.
+app.use(
+    '/icons',
+    express.static(iconsPath, {
+        fallthrough: true,
+        index: false,
+        maxAge: '1d'
+    })
+);
+
+// Compatibilité avec les chemins préfixés par /api.
+app.use(
+    '/api/icons',
+    express.static(iconsPath, {
+        fallthrough: true,
+        index: false,
+        maxAge: '1d'
+    })
+);
+
+// Répertoire des fichiers téléversés.
+const uploadsPath = path.resolve(
+    __dirname,
+    '..',
+    'uploads'
+);
+
+app.use(
+    '/uploads',
+    express.static(uploadsPath)
+);
+
+/**
+ * =========================================================
+ * TRAITEMENT DES REQUÊTES
+ * =========================================================
+ */
+
+app.use(
+    express.json({
+        limit: '10mb'
+    })
+);
+
+app.use(
+    express.urlencoded({
+        extended: true
+    })
+);
+
+/**
+ * =========================================================
+ * RATE LIMITING
+ * =========================================================
+ *
+ * Les fichiers statiques ne passent pas par ce middleware.
+ */
+app.use(
+    rateLimit({
+        windowMs: 15 * 60 * 1000,
+        max: 100
+    })
+);
+
+/**
+ * =========================================================
+ * HEALTH CHECK
+ * =========================================================
+ */
+
 app.get('/api/health', (req, res) => {
-    res.json({ status: 'OK', service: 'Traktivo API', timestamp: new Date() });
+    res.json({
+        status: 'OK',
+        service: 'Traktivo API',
+        timestamp: new Date()
+    });
 });
 
-// Yeria peut appeler les vues depuis une base avec ou sans suffixe /api.
+/**
+ * =========================================================
+ * ROUTES MOBILES YERIA
+ * =========================================================
+ */
+
 const mobileRoutes = [
     require('./routes/home.routes'),
     require('./routes/machine.routes'),
@@ -44,31 +157,69 @@ const mobileRoutes = [
     require('./routes/dispute.routes')
 ];
 
-mobileRoutes.forEach((router) => app.use('/', router));
-mobileRoutes.forEach((router) => app.use('/api', router));
+// Routes accessibles à la racine.
+mobileRoutes.forEach((router) => {
+    app.use('/', router);
+});
 
-// Routes réservées au panneau Next.js ou aux flux d'authentification.
-app.use('/api/auth', require('./routes/auth.routes'));
-app.use('/api/users', require('./routes/user.routes'));
+// Routes également accessibles sous /api.
+mobileRoutes.forEach((router) => {
+    app.use('/api', router);
+});
+
+/**
+ * =========================================================
+ * ROUTES DU PANNEAU NEXT.JS ET AUTHENTIFICATION
+ * =========================================================
+ */
+
+app.use(
+    '/api/auth',
+    require('./routes/auth.routes')
+);
+
+app.use(
+    '/api/users',
+    require('./routes/user.routes')
+);
+
+/**
+ * =========================================================
+ * ROUTES DES AVIS
+ * =========================================================
+ */
+
 const reviewRoutes = require('./routes/review.routes');
+
 app.use('/reviews', reviewRoutes);
 app.use('/api/reviews', reviewRoutes);
-app.use('/api/admin', require('./routes/admin.routes'));
 
-app.use('/uploads', express.static('uploads'));
+/**
+ * =========================================================
+ * ADMINISTRATION
+ * =========================================================
+ */
 
-// Icônes et assets statiques (vues Yeria : miniatures des actions du menu).
-// Monté aussi bien à la racine que sous /api, comme les vues Yeria.
-const iconsPath = path.join(__dirname, '..', 'public', 'icons');
-app.use('/icons', express.static(iconsPath));
-app.use('/api/icons', express.static(iconsPath));
+app.use(
+    '/api/admin',
+    require('./routes/admin.routes')
+);
 
-// Gestionnaire d'erreurs global
+/**
+ * =========================================================
+ * GESTIONNAIRE D'ERREURS GLOBAL
+ * =========================================================
+ */
+
 app.use((err, req, res, next) => {
-    console.error(err.stack);
+    console.error('[API ERROR]', err.stack || err);
+
     res.status(err.status || 500).json({
         error: err.message || 'Erreur serveur interne'
     });
 });
 
+/**
+ * Export de l'application Express.
+ */
 module.exports = app;
