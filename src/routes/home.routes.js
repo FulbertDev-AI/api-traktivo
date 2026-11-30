@@ -8,64 +8,90 @@ const { serveYeriaView } = require('../utils/yeria');
 
 const router = express.Router();
 
-const createHomeView = () => YeriaUI.createActionListView('yeria-home', 'Traktivo')
-    .setIntro('Location de machines agricoles au Togo. Choisissez une action pour continuer.')
-    .addAction(
-        'browse_machines',
-        'Parcourir',
-        'Voir les machines publiées',
-        undefined,
-        false,
-        { route: '/machines/yeria/catalog', category: 'catalog' }
-    )
-    .addAction(
-        'search_machine',
-        'Rechercher',
-        'Filtrer par usage, zone et tarif',
-        undefined,
-        false,
-        { route: '/machines/yeria/search', category: 'search' }
-    )
-    .addAction(
-        'new_machine',
-        'Devenir prestataire / Ajouter une machine',
-        'Publier un équipement',
-        undefined,
-        false,
-        { route: '/machines/yeria/new', category: 'provider' }
-    )
-    .addAction(
-        'new_request',
-        'Créer une demande',
-        'Décrire les travaux agricoles recherchés',
-        undefined,
-        false,
-        { route: '/requests/yeria/new', category: 'farmer' }
-    )
-    .addAction(
-        'my_orders',
-        'Mes commandes',
-        'Consulter les réservations',
-        undefined,
-        false,
-        { route: '/orders/yeria/my-orders/list', category: 'orders' }
-    )
-    .addAction(
-        'disputes',
-        'Signaler un litige',
-        'Déclarer un incident de location',
-        undefined,
-        false,
-        { route: '/disputes/yeria/new', category: 'disputes' }
-    )
-    .addAction(
-        'about_traktivo',
-        'À propos de Traktivo',
-        'Rôle de la plateforme, fonctionnement et infos utiles',
-        undefined,
-        false,
-        { route: '/yeria/about', category: 'about' }
-    );
+const resolveIconUrl = (fileName) => {
+    const cleanFile = String(fileName || '').replace(/^\/+/, '');
+    const rawBase = typeof process.env.YERIA_BASE_URL === 'string'
+        ? process.env.YERIA_BASE_URL.trim().replace(/\/+$/, '')
+        : '';
+
+    if (rawBase) {
+        return `${rawBase}/icons/${cleanFile}`;
+    }
+    return `/icons/${cleanFile}`;
+};
+
+const buildActionIcons = () => ({
+    browse_machines: resolveIconUrl('browse-machines.png'),
+    search_machine: resolveIconUrl('search-machine.png'),
+    new_machine: resolveIconUrl('new-machine.png'),
+    new_request: resolveIconUrl('new-request.png'),
+    my_orders: resolveIconUrl('my-orders.png'),
+    disputes: resolveIconUrl('disputes.png'),
+    about_traktivo: resolveIconUrl('about.png'),
+});
+
+const createHomeView = () => {
+    const icons = buildActionIcons();
+
+    return YeriaUI.createActionListView('yeria-home', 'Traktivo')
+        .setIntro('Location de machines agricoles au Togo. Choisissez une action pour continuer.')
+        .addAction(
+            'browse_machines',
+            'Parcourir',
+            'Voir les machines publiées',
+            icons.browse_machines,
+            false,
+            { route: '/machines/yeria/catalog', category: 'catalog' }
+        )
+        .addAction(
+            'search_machine',
+            'Rechercher',
+            'Filtrer par usage, zone et tarif',
+            icons.search_machine,
+            false,
+            { route: '/machines/yeria/search', category: 'search' }
+        )
+        .addAction(
+            'new_machine',
+            'Devenir prestataire / Ajouter une machine',
+            'Publier un équipement',
+            icons.new_machine,
+            false,
+            { route: '/machines/yeria/new', category: 'provider' }
+        )
+        .addAction(
+            'new_request',
+            'Créer une demande',
+            'Décrire les travaux agricoles recherchés',
+            icons.new_request,
+            false,
+            { route: '/requests/yeria/new', category: 'farmer' }
+        )
+        .addAction(
+            'my_orders',
+            'Mes commandes',
+            'Consulter les réservations',
+            icons.my_orders,
+            false,
+            { route: '/orders/yeria/my-orders/list', category: 'orders' }
+        )
+        .addAction(
+            'disputes',
+            'Signaler un litige',
+            'Déclarer un incident de location',
+            icons.disputes,
+            false,
+            { route: '/disputes/yeria/new', category: 'disputes' }
+        )
+        .addAction(
+            'about_traktivo',
+            'À propos de Traktivo',
+            'Rôle de la plateforme, fonctionnement et infos utiles',
+            icons.about_traktivo,
+            false,
+            { route: '/yeria/about', category: 'about' }
+        );
+};
 
 const buildAboutView = () => {
     const aboutText = [
@@ -184,11 +210,9 @@ const extractActionCode = (req) => {
     return null;
 };
 
-// --- C'EST ICI QUE SE TROUVE LA FONCTION À REMPLACER ---
 const dispatchHomeAction = async (req, res, next) => {
     const actionCode = extractActionCode(req);
 
-    // Empêche la boucle de rechargement si l'utilisateur clique sur "Aucune machine" ou "Aucune commande"
     if (actionCode === 'no-machines' || actionCode === 'no-orders') {
         return res.status(204).end();
     }
@@ -208,7 +232,6 @@ const dispatchHomeAction = async (req, res, next) => {
         return next(error);
     }
 };
-// -------------------------------------------------------
 
 router.get('/', renderHomeView);
 router.get('/home', renderHomeView);
