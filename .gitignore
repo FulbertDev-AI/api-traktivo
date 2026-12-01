@@ -1,0 +1,78 @@
+# ==============================================================
+#  .gitignore — api/ (Node.js / Express, JavaScript CommonJS)
+#  BDD : MongoDB (mongoose) — Tests : Jest — Uploads : Multer
+# ==============================================================
+
+# --- Dépendances ---------------------------------------------
+node_modules/
+.npm/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# --- Builds / sorties ----------------------------------------
+dist/
+build/
+out/
+coverage/
+.nyc_output/
+
+# --- Environnement & secrets (NE JAMAIS COMMITTER) -----------
+.env
+.env.*
+!.env.example          # le template sans secrets reste versionné
+*.pem                  # service_private.pem / service_public.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*.p7b
+*.csr
+id_rsa*
+*.srl
+secrets.json
+credentials.json
+service-account*.json
+*.token
+tokens.json
+t.bin                  # binaire local (clé/token ?)
+
+# --- Données locales, uploads, caches, BDD locales -----------
+uploads/
+tmp/
+temp/
+.cache/
+logs/
+*.log
+*.sqlite
+*.sqlite3
+*.db
+*.mongo
+dump/
+.bson
+
+# --- Jest / cache de tests -----------------------------------
+.jest/
+coverage-*/
+
+# --- Éditeur & système ---------------------------------------
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+!.vscode/settings.json # garde les réglages partagés si présents
+.idea/
+*.swp
+*.swo
+
+# --- Divers --------------------------------------------------
+.DS_Store?
+*.pid
+*.seed
+*.bak
+.eslintcache
+
+.api/service_private.pem
+.api/service_public.pem
