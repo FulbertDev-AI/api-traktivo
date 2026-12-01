@@ -22,18 +22,30 @@ const getYeriaApp = () => {
         throw new Error('YERIA_BASE_URL doit utiliser HTTP ou HTTPS');
     }
 
-    const apiRoot = path.resolve(__dirname, '../..');
-    const privateKeyPath = path.resolve(
-        apiRoot,
-        process.env.YERIA_PRIVATE_KEY_PATH || 'service_private.pem'
-    );
-    if (!fs.existsSync(privateKeyPath)) {
-        throw new Error(`Clé privée Yeria introuvable : ${privateKeyPath}`);
+    // Récupération de la clé privée : priorité à la variable d'environnement
+    // SERVICE_ED25519_PRIVATE_KEY contenant directement la valeur (utile sur
+    // Render où le fichier .pem n'est pas toujours déployé), sinon fallback
+    // sur le fichier service_private.pem.
+    let privateKey = process.env.SERVICE_ED25519_PRIVATE_KEY;
+
+    if (!privateKey) {
+        const apiRoot = path.resolve(__dirname, '../..');
+        const privateKeyPath = path.resolve(
+            apiRoot,
+            process.env.YERIA_PRIVATE_KEY_PATH || 'service_private.pem'
+        );
+        if (!fs.existsSync(privateKeyPath)) {
+            throw new Error(`Clé privée Yeria introuvable : ${privateKeyPath}`);
+        }
+        privateKey = fs.readFileSync(privateKeyPath, 'utf8');
+    } else {
+        // Sur certaines plateformes (Render, Heroku), les sauts de ligne
+        // peuvent être passés sous forme littérale \\n dans les variables d'env.
+        privateKey = privateKey.replace(/\\n/g, '\n');
     }
 
-    const privateKey = fs.readFileSync(privateKeyPath, 'utf8');
     if (!privateKey.trim()) {
-        throw new Error(`La clé privée Yeria est vide : ${privateKeyPath}`);
+        throw new Error('La clé privée Yeria est vide');
     }
 
     yeriaApp = new YeriaApp({
