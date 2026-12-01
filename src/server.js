@@ -12,8 +12,8 @@ const start = async () => {
         // Test de chargement des modèles
         console.log('Modèles chargés :', Object.keys(models).join(', '));
 
-        app.listen(PORT, () => {
-            console.log(`Traktivo API démarrée sur http://localhost:${PORT}`);
+        app.listen(PORT, '0.0.0.0', () => {
+            console.log(`Traktivo API démarrée sur le port ${PORT}`);
         });
     } catch (error) {
         console.error('Échec du démarrage du serveur :', error.message);
