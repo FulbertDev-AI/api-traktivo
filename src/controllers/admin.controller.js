@@ -3,12 +3,31 @@ const toCsv = require('../utils/csv');
 
 const exportTypes = ['stats', 'users', 'machines', 'requests', 'orders', 'payments', 'disputes'];
 
+// Extrait page/limit depuis la requête (limit max 100, défaut 20).
+function getPagination(req) {
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
+    return { page, limit, skip: (page - 1) * limit };
+}
+
+function sendPaginated(res, { items, total, page, limit }) {
+    res.json({
+        items,
+        total,
+        page,
+        limit,
+        pages: Math.max(1, Math.ceil(total / limit))
+    });
+}
+
 exports.getDashboardStats = async (req, res, next) => {
     try {
-        const totalUsers = await User.countDocuments();
-        const activeMachines = await Machine.countDocuments({ status: 'PUBLISHED' });
-        const totalOrders = await Order.countDocuments();
-        const openDisputes = await Dispute.countDocuments({ status: 'OPEN' });
+        const [totalUsers, activeMachines, totalOrders, openDisputes] = await Promise.all([
+            User.countDocuments(),
+            Machine.countDocuments({ status: 'PUBLISHED' }),
+            Order.countDocuments(),
+            Dispute.countDocuments({ status: 'OPEN' })
+        ]);
 
         res.json({ totalUsers, activeMachines, totalOrders, openDisputes });
     } catch (error) {
@@ -45,10 +64,12 @@ exports.updateMachineStatus = async (req, res, next) => {
 
 exports.getAllUsers = async (req, res, next) => {
     try {
-        const users = await User.find()
-            .select('-password')
-            .sort({ createdAt: -1 });
-        res.json(users);
+        const { page, limit, skip } = getPagination(req);
+        const [users, total] = await Promise.all([
+            User.find().select('-password').sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+            User.countDocuments()
+        ]);
+        sendPaginated(res, { items: users, total, page, limit });
     } catch (error) {
         next(error);
     }
@@ -70,17 +91,28 @@ exports.updateUserStatus = async (req, res, next) => {
 
 exports.getAllMachines = async (req, res, next) => {
     try {
-        const machines = await Machine.find()
-            .populate('ownerId', 'fullName phone')
-            .sort({ createdAt: -1 })
-            .lean();
-        res.json(machines.map((machine) => ({
-            ...machine,
-            owner: machine.ownerId,
-            ownerName: machine.ownerId?.fullName || '—',
-            type: machine.category,
-            location: machine.locality || machine.region
-        })));
+        const { page, limit, skip } = getPagination(req);
+        const [machines, total] = await Promise.all([
+            Machine.find()
+                .populate('ownerId', 'fullName phone')
+                .sort({ createdAt: -1 })
+                .skip(skip)
+                .limit(limit)
+                .lean(),
+            Machine.countDocuments()
+        ]);
+        sendPaginated(res, {
+            items: machines.map((machine) => ({
+                ...machine,
+                owner: machine.ownerId,
+                ownerName: machine.ownerId?.fullName || '—',
+                type: machine.category,
+                location: machine.locality || machine.region
+            })),
+            total,
+            page,
+            limit
+        });
     } catch (error) {
         next(error);
     }
@@ -88,12 +120,18 @@ exports.getAllMachines = async (req, res, next) => {
 
 exports.getAllOrders = async (req, res, next) => {
     try {
-        const orders = await Order.find()
-            .populate('machineId', 'name')
-            .populate('farmerId', 'fullName phone')
-            .populate('ownerId', 'fullName phone')
-            .sort({ createdAt: -1 })
-            .lean();
+        const { page, limit, skip } = getPagination(req);
+        const [orders, total] = await Promise.all([
+            Order.find()
+                .populate('machineId', 'name')
+                .populate('farmerId', 'fullName phone')
+                .populate('ownerId', 'fullName phone')
+                .sort({ createdAt: -1 })
+                .skip(skip)
+                .limit(limit)
+                .lean(),
+            Order.countDocuments()
+        ]);
         const payments = await Payment.find({ orderId: { $in: orders.map(({ _id }) => _id) } })
             .select('orderId status mode')
             .lean();
@@ -101,15 +139,20 @@ exports.getAllOrders = async (req, res, next) => {
             payment.orderId.toString(),
             payment
         ]));
-        res.json(orders.map((order) => ({
-            ...order,
-            machineName: order.machineId?.name || '—',
-            farmerName: order.farmerId?.fullName || '—',
-            ownerName: order.ownerId?.fullName || '—',
-            paymentStatus: paymentByOrderId.get(order._id.toString())?.status,
-            paymentMode: paymentByOrderId.get(order._id.toString())?.mode,
-            totalAmount: order.snapshot?.totalAmount ?? order.totalAmount
-        })));
+        sendPaginated(res, {
+            items: orders.map((order) => ({
+                ...order,
+                machineName: order.machineId?.name || '—',
+                farmerName: order.farmerId?.fullName || '—',
+                ownerName: order.ownerId?.fullName || '—',
+                paymentStatus: paymentByOrderId.get(order._id.toString())?.status,
+                paymentMode: paymentByOrderId.get(order._id.toString())?.mode,
+                totalAmount: order.snapshot?.totalAmount ?? order.totalAmount
+            })),
+            total,
+            page,
+            limit
+        });
     } catch (error) {
         next(error);
     }
@@ -117,17 +160,28 @@ exports.getAllOrders = async (req, res, next) => {
 
 exports.getAllDisputes = async (req, res, next) => {
     try {
-        const disputes = await Dispute.find()
-            .populate('orderId', 'reference')
-            .populate('reportedBy', 'fullName')
-            .sort({ createdAt: -1 })
-            .lean();
-        res.json(disputes.map((dispute) => ({
-            ...dispute,
-            subject: dispute.category,
-            reporterName: dispute.reportedBy?.fullName || '—',
-            orderReference: dispute.orderId?.reference || '—'
-        })));
+        const { page, limit, skip } = getPagination(req);
+        const [disputes, total] = await Promise.all([
+            Dispute.find()
+                .populate('orderId', 'reference')
+                .populate('reportedBy', 'fullName')
+                .sort({ createdAt: -1 })
+                .skip(skip)
+                .limit(limit)
+                .lean(),
+            Dispute.countDocuments()
+        ]);
+        sendPaginated(res, {
+            items: disputes.map((dispute) => ({
+                ...dispute,
+                subject: dispute.category,
+                reporterName: dispute.reportedBy?.fullName || '—',
+                orderReference: dispute.orderId?.reference || '—'
+            })),
+            total,
+            page,
+            limit
+        });
     } catch (error) {
         next(error);
     }
@@ -148,16 +202,27 @@ exports.updateDisputeStatus = async (req, res, next) => {
 
 exports.getAllRequests = async (req, res, next) => {
     try {
-        const requests = await Request.find()
-            .populate('farmerId', 'fullName phone')
-            .sort({ createdAt: -1 })
-            .lean();
-        res.json(requests.map((request) => ({
-            ...request,
-            farmerName: request.farmerId?.fullName || '—',
-            machineType: request.workType,
-            location: request.fieldLocation?.locality || request.fieldLocation?.region
-        })));
+        const { page, limit, skip } = getPagination(req);
+        const [requests, total] = await Promise.all([
+            Request.find()
+                .populate('farmerId', 'fullName phone')
+                .sort({ createdAt: -1 })
+                .skip(skip)
+                .limit(limit)
+                .lean(),
+            Request.countDocuments()
+        ]);
+        sendPaginated(res, {
+            items: requests.map((request) => ({
+                ...request,
+                farmerName: request.farmerId?.fullName || '—',
+                machineType: request.workType,
+                location: request.fieldLocation?.locality || request.fieldLocation?.region
+            })),
+            total,
+            page,
+            limit
+        });
     } catch (error) {
         next(error);
     }
@@ -165,16 +230,27 @@ exports.getAllRequests = async (req, res, next) => {
 
 exports.getAllPayments = async (req, res, next) => {
     try {
-        const payments = await Payment.find()
-            .populate('orderId', 'reference')
-            .populate('declaredBy', 'fullName phone')
-            .sort({ createdAt: -1 })
-            .lean();
-        res.json(payments.map((payment) => ({
-            ...payment,
-            orderReference: payment.orderId?.reference || '—',
-            declaredByName: payment.declaredBy?.fullName || payment.declaredBy?.phone || '—'
-        })));
+        const { page, limit, skip } = getPagination(req);
+        const [payments, total] = await Promise.all([
+            Payment.find()
+                .populate('orderId', 'reference')
+                .populate('declaredBy', 'fullName phone')
+                .sort({ createdAt: -1 })
+                .skip(skip)
+                .limit(limit)
+                .lean(),
+            Payment.countDocuments()
+        ]);
+        sendPaginated(res, {
+            items: payments.map((payment) => ({
+                ...payment,
+                orderReference: payment.orderId?.reference || '—',
+                declaredByName: payment.declaredBy?.fullName || payment.declaredBy?.phone || '—'
+            })),
+            total,
+            page,
+            limit
+        });
     } catch (error) {
         next(error);
     }
