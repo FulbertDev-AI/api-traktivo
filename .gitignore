@@ -73,6 +73,3 @@ Desktop.ini
 *.seed
 *.bak
 .eslintcache
-
-.api/service_private.pem
-.api/service_public.pem
