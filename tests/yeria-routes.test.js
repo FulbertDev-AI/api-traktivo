@@ -43,6 +43,7 @@ jest.mock('../src/utils/yeria', () => ({
 }));
 
 const app = require('../src/app');
+const machineRoutes = require('../src/routes/machine.routes');
 
 describe('Yeria mobile routes', () => {
     test('serves the home menu with the six expected actions', async () => {
@@ -76,6 +77,30 @@ describe('Yeria mobile routes', () => {
         expect(response.status).toBe(200);
         expect(response.body.view.id).toBe('requests/yeria/new');
         expect(response.body.view.type).toBe('Form');
+    });
+
+    test('dispatches the Parcourir action to the machine catalog endpoint', async () => {
+        const catalogView = {
+            id: 'machines/yeria/catalog',
+            type: 'Message',
+            content: { title: 'Catalogue des machines' }
+        };
+        const originalBuilder = machineRoutes.buildCatalogView;
+        const buildCatalogView = jest.fn().mockResolvedValue(catalogView);
+        machineRoutes.buildCatalogView = buildCatalogView;
+
+        let response;
+        try {
+            response = await request(app)
+                .post('/api/yeria/home')
+                .send({ code: 'browse_machines' });
+        } finally {
+            machineRoutes.buildCatalogView = originalBuilder;
+        }
+
+        expect(response.status).toBe(200);
+        expect(response.body.view).toEqual(catalogView);
+        expect(buildCatalogView).toHaveBeenCalledWith({});
     });
 
     test('dispatches menu actions when Yeria base URL has no /api suffix', async () => {

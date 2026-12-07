@@ -94,52 +94,29 @@ const findMachines = async (filters = {}) => {
 const createCatalogView = async (filters = {}) => {
     const hasFilters = Boolean(filters.keyword || filters.category || filters.region || filters.maxRate);
     const machines = await findMachines(filters);
-    const view = YeriaUI.createActionListView(
-        'machines/yeria/catalog',
-        hasFilters ? 'Résultats de recherche' : 'Catalogue des machines'
-    ).setIntro(
-        machines.length
-            ? 'Choisissez une machine pour consulter sa fiche et demander une location.'
-            : hasFilters
+    if (machines.length === 0) {
+        return YeriaUI.createMessageView(
+            'machines/yeria/catalog',
+            hasFilters ? 'Aucun résultat trouvé' : 'Catalogue des machines'
+        ).setBody(
+            hasFilters
                 ? 'Aucune machine ne correspond à vos critères actuels.'
                 : 'Aucune machine publiée pour le moment.'
-    );
-
-    if (machines.length === 0) {
-        view.addAction(
-            'no-machines',
-            hasFilters ? 'Aucun résultat trouvé' : 'Aucune machine publiée',
-            hasFilters
-                ? 'Essayez d’élargir votre recherche ou ajoutez un équipement.'
-                : 'Ajoutez une machine ou créez une demande de location.',
-            undefined,
-            true
         );
-        view.addAction(
-            'catalog_add_machine',
-            'Ajouter une machine',
-            'Publier un tracteur, motoculteur ou outil agricole'
-        );
-        if (hasFilters) {
-            view.addAction(
-                'catalog_reset_search',
-                'Réinitialiser les filtres',
-                'Afficher toutes les machines disponibles'
-            );
-        }
-        view.addAction(
-            'catalog_new_request',
-            'Créer une demande de location',
-            'Exprimer un besoin pour vos travaux agricoles'
-        );
-        return view;
     }
+
+    const view = YeriaUI.createActionGridView(
+        'machines/yeria/catalog',
+        hasFilters ? 'Résultats de recherche' : 'Catalogue des machines'
+    )
+        .setIntro('Choisissez une machine pour consulter sa fiche et demander une location.')
+        .setColumns(2);
 
     machines.forEach((machine) => {
         const title = [machine.name, machine.brand, machine.model].filter(Boolean).join(' — ');
         const description = [
-            machineCategories.find((category) => category.value === machine.category)?.label || machine.category,
             formatXof(machine.dailyRate),
+            machineCategories.find((category) => category.value === machine.category)?.label || machine.category,
             [machine.locality, machine.region].filter(Boolean).join(', ')
         ].join(' • ');
         view.addAction(
