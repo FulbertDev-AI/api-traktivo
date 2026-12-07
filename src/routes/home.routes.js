@@ -41,7 +41,7 @@ const buildActionIcons = () => ({
 const createHomeView = () => {
     const icons = buildActionIcons();
 
-    return YeriaUI.createActionListView('yeria-home', 'Traktivo')
+    return YeriaUI.createActionListView('yeria/home', 'Traktivo')
         .setIntro(
             'Location de machines agricoles au Togo. Choisissez une action pour continuer.'
         )
@@ -72,7 +72,7 @@ const createHomeView = () => {
 
         .addAction(
             'new_machine',
-            'Devenir prestataire / Ajouter une machine',
+            'Ajouter une machine',
             'Publier un équipement',
             icons.new_machine,
             false,
