@@ -51,7 +51,11 @@ const getYeriaApp = () => {
     yeriaApp = new YeriaApp({
         appId: YERIA_APP_ID,
         baseUrl: baseUrl.toString().replace(/\/+$/, ''),
-        privateKey
+        privateKey,
+        branding: {
+            primary: '#183B22',
+            secondary: '#F4C427'
+        }
     });
 
     return yeriaApp;
@@ -71,8 +75,10 @@ const serveControllerResult = (controller, title, description) => (req, res, nex
         res.json = originalJson;
         if (res.statusCode >= 400 || result?.error) return originalJson(result);
 
-        const view = YeriaUI.createCardView('yeria/result', title)
-            .setDescription(description);
+        const view = YeriaUI.createMessageView('yeria/result', title)
+            .setSeverity('success')
+            .setBody(description)
+            .addAction("Retour à l'accueil", { go: '/' });
         try {
             return originalJson(getYeriaApp().serve(view));
         } catch (error) {

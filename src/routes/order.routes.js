@@ -7,10 +7,12 @@ const { serveYeriaView, serveControllerResult } = require('../utils/yeria');
 
 const router = express.Router();
 
-const createOrdersListView = async (userId = null) => {
-    const filter = userId
-        ? { $or: [{ farmerId: userId }, { ownerId: userId }] }
-        : {};
+const createOrdersListView = async (userId) => {
+    if (!userId) {
+        throw new Error('Un utilisateur connecté est requis pour consulter les commandes.');
+    }
+
+    const filter = { $or: [{ farmerId: userId }, { ownerId: userId }] };
 
     const orders = await Order.find(filter)
         .populate('machineId', 'name')
@@ -18,35 +20,23 @@ const createOrdersListView = async (userId = null) => {
         .limit(50)
         .lean();
 
+    if (!orders.length) {
+        return YeriaUI.createMessageView(
+            'orders/yeria/my-orders/list',
+            'Mes commandes'
+        )
+            .setSeverity('info')
+            .setBody('Aucune commande effectuée. Pour démarrer une réservation, créez une demande de location.')
+            .addAction('Créer une commande', {
+                go: '/requests/yeria/new',
+                method: 'GET'
+            });
+    }
+
     const view = YeriaUI.createActionListView(
         'orders/yeria/my-orders/list',
         'Mes commandes'
-    ).setIntro(
-        orders.length
-            ? 'Réservations en cours et passées.'
-            : 'Aucune commande enregistrée pour le moment.'
-    );
-
-    if (!orders.length) {
-        view.addAction(
-            'no-orders',
-            'Aucune commande',
-            'Vos réservations apparaîtront ici dès qu’une location sera créée.',
-            undefined,
-            true
-        );
-        view.addAction(
-            'orders_browse_machines',
-            'Parcourir les machines',
-            'Découvrir les équipements disponibles'
-        );
-        view.addAction(
-            'orders_new_request',
-            'Créer une demande',
-            'Formuler une demande de location'
-        );
-        return view;
-    }
+    ).setIntro('Réservations en cours et passées.');
 
     orders.forEach((order) => {
         const total = Number(order.snapshot?.totalAmount || 0).toLocaleString('fr-FR');
@@ -99,7 +89,7 @@ const createPaymentFormView = (orderId) => YeriaUI.createFormView(
 
 const renderOrdersList = async (req, res, next) => {
     try {
-        const userId = req.user?._id || null;
+        const userId = req.user._id;
         const view = await createOrdersListView(userId);
         return serveYeriaView(view, res, next);
     } catch (error) {
@@ -107,8 +97,8 @@ const renderOrdersList = async (req, res, next) => {
     }
 };
 
-router.get('/orders/yeria/my-orders/list', renderOrdersList);
-router.post('/orders/yeria/my-orders/list', async (req, res, next) => {
+router.get('/orders/yeria/my-orders/list', protect, renderOrdersList);
+router.post('/orders/yeria/my-orders/list', protect, async (req, res, next) => {
     try {
         const body = req.body || {};
         const code = body.code || body.actionCode || body.action || '';
@@ -157,11 +147,12 @@ router.post('/orders/yeria/my-orders/list', async (req, res, next) => {
     }
 });
 
-router.get('/orders/yeria/:id/declare-payment', (req, res, next) =>
+router.get('/orders/yeria/:id/declare-payment', protect, (req, res, next) =>
     serveYeriaView(createPaymentFormView(req.params.id), res, next)
 );
 router.post(
     '/orders/yeria/:id/declare-payment',
+    protect,
     serveControllerResult(
         orderController.declarePayment,
         'Déclaration enregistrée',
@@ -175,14 +166,17 @@ router.post('/orders/:id/declare-payment', protect, orderController.declarePayme
 router.buildOrdersListView = createOrdersListView;
 router.buildOrderCardView = createOrderCardView;
 
-const resolveOrderCardByCode = async (code) => {
+const resolveOrderCardByCode = async (code, userId) => {
     const orderId = typeof code === 'string' ? code.replace(/^order:/, '') : '';
     if (!/^[a-f\d]{24}$/i.test(orderId)) {
-        return createOrdersListView(null);
+        return createOrdersListView(userId);
     }
-    const order = await Order.findById(orderId).populate('machineId', 'name').lean();
+    const order = await Order.findOne({
+        _id: orderId,
+        $or: [{ farmerId: userId }, { ownerId: userId }]
+    }).populate('machineId', 'name').lean();
     if (!order) {
-        return createOrdersListView(null);
+        return createOrdersListView(userId);
     }
     return createOrderCardView(order);
 };
