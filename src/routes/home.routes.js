@@ -8,6 +8,7 @@ const orderRoutes = require('./order.routes');
 const disputeRoutes = require('./dispute.routes');
 
 const { serveYeriaView } = require('../utils/yeria');
+const { protect } = require('../middlewares/auth');
 
 const router = express.Router();
 
@@ -200,7 +201,7 @@ const callBuilderIfExists = async (
 /**
  * Résolution d'une action vers sa vue correspondante.
  */
-const resolveActionView = async (actionCode) => {
+const resolveActionView = async (actionCode, userId) => {
     if (!actionCode) {
         return null;
     }
@@ -223,7 +224,7 @@ const resolveActionView = async (actionCode) => {
         if (
             typeof orderRoutes.resolveOrderCardByCode === 'function'
         ) {
-            return await orderRoutes.resolveOrderCardByCode(actionCode);
+            return await orderRoutes.resolveOrderCardByCode(actionCode, userId);
         }
     }
 
@@ -268,7 +269,7 @@ const resolveActionView = async (actionCode) => {
                 'buildOrdersView',
                 'buildOrdersListView',
                 'buildMyOrdersView',
-            ]);
+            ], [userId]);
 
         case 'disputes':
 
@@ -330,23 +331,33 @@ const dispatchHomeAction = async (req, res, next) => {
         return res.status(204).end();
     }
 
-    try {
-        const targetView = await resolveActionView(actionCode);
+    const resolveAndRender = async () => {
+        try {
+            const targetView = await resolveActionView(actionCode, req.user?._id);
 
-        if (!targetView) {
-            return res.status(404).json({
-                error: 'Action ou route introuvable.',
-                receivedMethod: req.method,
-                receivedPath: req.originalUrl,
-                actionCode,
-            });
+            if (!targetView) {
+                return res.status(404).json({
+                    error: 'Action ou route introuvable.',
+                    receivedMethod: req.method,
+                    receivedPath: req.originalUrl,
+                    actionCode,
+                });
+            }
+
+            return renderView(targetView, res, next);
+        } catch (error) {
+            return next(error);
         }
+    };
 
-        return renderView(targetView, res, next);
+    const requiresIdentity = actionCode === 'my_orders'
+        || (typeof actionCode === 'string' && actionCode.startsWith('order:'));
 
-    } catch (error) {
-        return next(error);
+    if (requiresIdentity) {
+        return protect(req, res, resolveAndRender);
     }
+
+    return resolveAndRender();
 };
 
 /**
