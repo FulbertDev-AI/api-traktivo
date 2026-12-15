@@ -6,7 +6,7 @@ const machineController = require('../controllers/machine.controller');
 const validate = require('../middlewares/validate');
 const { machineSchema } = require('../validations/machine.validation');
 const upload = require('../middlewares/upload');
-const { serveYeriaView, serveControllerResult } = require('../utils/yeria');
+const { serveYeriaView, serveYeriaFeedback } = require('../utils/yeria');
 
 const router = express.Router();
 
@@ -32,7 +32,7 @@ const createMachineFormView = () => YeriaUI.createFormView(
     'machines/yeria/new',
     'Ajouter une machine'
 )
-    .setIntro('Renseignez les informations de votre équipement agricole pour le publier.')
+    .setIntro('Connectez-vous avec un compte prestataire pour ajouter votre équipement agricole.')
     .addTextField('name', 'Nom de la machine', true)
     .addTextField('brand', 'Marque', true)
     .addTextField('model', 'Modèle', true)
@@ -94,23 +94,16 @@ const findMachines = async (filters = {}) => {
 const createCatalogView = async (filters = {}) => {
     const hasFilters = Boolean(filters.keyword || filters.category || filters.region || filters.maxRate);
     const machines = await findMachines(filters);
-    if (machines.length === 0) {
-        return YeriaUI.createMessageView(
-            'machines/yeria/catalog',
-            hasFilters ? 'Aucun résultat trouvé' : 'Catalogue des machines'
-        ).setBody(
-            hasFilters
-                ? 'Aucune machine ne correspond à vos critères actuels.'
-                : 'Aucune machine publiée pour le moment.'
-        );
-    }
-
-    const view = YeriaUI.createActionGridView(
+    const view = YeriaUI.createActionListView(
         'machines/yeria/catalog',
         hasFilters ? 'Résultats de recherche' : 'Catalogue des machines'
-    )
-        .setIntro('Choisissez une machine pour consulter sa fiche et demander une location.')
-        .setColumns(2);
+    ).setIntro(
+        machines.length
+            ? 'Choisissez une machine pour consulter sa fiche et demander une location.'
+            : hasFilters
+                ? 'Aucune machine disponible pour les critères saisis. Modifiez la zone, la catégorie ou le tarif, puis relancez la recherche.'
+                : 'Aucune machine publiée pour le moment.'
+    );
 
     machines.forEach((machine) => {
         const title = [machine.name, machine.brand, machine.model].filter(Boolean).join(' — ');
@@ -223,6 +216,12 @@ router.get(['/machines/yeria/new', '/yeria/new'], (req, res, next) =>
 );
 router.post(
     ['/machines/yeria/new', '/yeria/new'],
+    serveYeriaFeedback(
+        'Machine ajoutée avec succès',
+        'Votre machine est enregistrée en brouillon. Elle apparaîtra au catalogue après publication.'
+    ),
+    protect,
+    authorize('OWNER'),
     upload.array('photos', 5),
     (req, res, next) => {
         if (!req.files?.length) {
@@ -231,11 +230,7 @@ router.post(
         return next();
     },
     validate(machineSchema),
-    serveControllerResult(
-        machineController.createMachine,
-        'Machine enregistrée',
-        'La machine est enregistrée en brouillon. Elle apparaîtra au catalogue après publication.'
-    )
+    machineController.createMachine
 );
 
 router.get('/machines', machineController.getPublicMachines);

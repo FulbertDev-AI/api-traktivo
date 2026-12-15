@@ -1,0 +1,662 @@
+{
+  "info": {
+    "_postman_id": "b3b4f5d2-4e5a-4e21-a44b-3cb1e35e1a10",
+    "name": "TRAKTIVO API",
+    "description": "Collection Postman pour tester l'API TRAKTIVO.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.request.headers.upsert({",
+          "  key: \"ngrok-skip-browser-warning\",",
+          "  value: \"true\"",
+          "});"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:4000"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "machine_id",
+      "value": ""
+    },
+    {
+      "key": "request_id",
+      "value": ""
+    },
+    {
+      "key": "quote_id",
+      "value": ""
+    },
+    {
+      "key": "order_id",
+      "value": ""
+    },
+    {
+      "key": "dispute_id",
+      "value": ""
+    },
+    {
+      "key": "payment_id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "00 - Sante",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "01 - Authentification",
+      "item": [
+        {
+          "name": "Inscription",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const response = pm.response.json();",
+                  "if (response.token) {",
+                  "  pm.collectionVariables.set('token', response.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Jean Koffi\",\n  \"phone\": \"+22890000001\",\n  \"email\": \"jean@example.com\",\n  \"password\": \"MotDePasse123\",\n  \"roles\": [\"FARMER\", \"OWNER\"],\n  \"region\": \"Maritime\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/register"
+          }
+        },
+        {
+          "name": "Connexion",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const response = pm.response.json();",
+                  "if (response.token) {",
+                  "  pm.collectionVariables.set('token', response.token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"+22890000001\",\n  \"password\": \"MotDePasse123\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/login"
+          }
+        },
+        {
+          "name": "Utilisateur courant",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/auth/me"
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 - Machines",
+      "item": [
+        {
+          "name": "Lister le catalogue public",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/machines?category=LABOUR&region=&search=",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "machines"
+              ],
+              "query": [
+                {
+                  "key": "category",
+                  "value": "LABOUR"
+                },
+                {
+                  "key": "region",
+                  "value": ""
+                },
+                {
+                  "key": "search",
+                  "value": ""
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Mes machines",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/machines/my-machines"
+          }
+        },
+        {
+          "name": "Creer une machine",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const response = pm.response.json();",
+                  "if (response._id) {",
+                  "  pm.collectionVariables.set('machine_id', response._id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "Tracteur MF 470",
+                  "type": "text"
+                },
+                {
+                  "key": "brand",
+                  "value": "Massey Ferguson",
+                  "type": "text"
+                },
+                {
+                  "key": "model",
+                  "value": "470",
+                  "type": "text"
+                },
+                {
+                  "key": "category",
+                  "value": "LABOUR",
+                  "type": "text"
+                },
+                {
+                  "key": "powerCV",
+                  "value": "75",
+                  "type": "text"
+                },
+                {
+                  "key": "dailyRate",
+                  "value": "35000",
+                  "type": "text"
+                },
+                {
+                  "key": "region",
+                  "value": "Maritime",
+                  "type": "text"
+                },
+                {
+                  "key": "locality",
+                  "value": "Lome",
+                  "type": "text"
+                },
+                {
+                  "key": "description",
+                  "value": "Tracteur disponible pour les travaux agricoles",
+                  "type": "text"
+                },
+                {
+                  "key": "photos",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "url": "{{base_url}}/api/machines"
+          }
+        },
+        {
+          "name": "Modifier une machine",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "dailyRate",
+                  "value": "40000",
+                  "type": "text"
+                },
+                {
+                  "key": "description",
+                  "value": "Tarif mis a jour",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": "{{base_url}}/api/machines/{{machine_id}}"
+          }
+        },
+        {
+          "name": "Supprimer une machine",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{base_url}}/api/machines/{{machine_id}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 - Demandes",
+      "item": [
+        {
+          "name": "Creer une demande",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const response = pm.response.json();",
+                  "if (response.request && response.request._id) {",
+                  "  pm.collectionVariables.set('request_id', response.request._id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fieldLocation\": {\n    \"region\": \"Maritime\",\n    \"locality\": \"Agoe\",\n    \"details\": \"Pres du marche\"\n  },\n  \"area\": 2.5,\n  \"workType\": \"LABOUR\",\n  \"startDate\": \"2026-12-20T08:00:00.000Z\",\n  \"endDate\": \"2026-12-22T17:00:00.000Z\",\n  \"notes\": \"Besoin d'un conducteur\"\n}"
+            },
+            "url": "{{base_url}}/api/requests"
+          }
+        },
+        {
+          "name": "Mes demandes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/requests/my-requests"
+          }
+        },
+        {
+          "name": "Demandes disponibles pour un owner",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/requests/available-for-owner?workType=LABOUR&region=Maritime"
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 - Devis",
+      "item": [
+        {
+          "name": "Creer un devis",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const response = pm.response.json();",
+                  "if (response.quote && response.quote._id) {",
+                  "  pm.collectionVariables.set('quote_id', response.quote._id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestId\": \"{{request_id}}\",\n  \"machineId\": \"{{machine_id}}\",\n  \"days\": 3,\n  \"basePricePerDay\": 35000,\n  \"transportFee\": 15000,\n  \"operatorFee\": 30000,\n  \"fuelFee\": 10000,\n  \"inclusions\": {\n    \"driver\": true,\n    \"fuel\": false\n  },\n  \"conditions\": \"Chantier accessible en vehicule\"\n}"
+            },
+            "url": "{{base_url}}/api/quotes"
+          }
+        },
+        {
+          "name": "Accepter un devis",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const response = pm.response.json();",
+                  "if (response.order && response.order._id) {",
+                  "  pm.collectionVariables.set('order_id', response.order._id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": "{{base_url}}/api/quotes/{{quote_id}}/accept"
+          }
+        },
+        {
+          "name": "Refuser un devis",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Budget insuffisant\"\n}"
+            },
+            "url": "{{base_url}}/api/quotes/{{quote_id}}/reject"
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 - Commandes",
+      "item": [
+        {
+          "name": "Mes commandes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/orders/my-orders"
+          }
+        },
+        {
+          "name": "Declarer un paiement",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mode\": \"MOBILE_MONEY\",\n  \"reference\": \"TM123456789\",\n  \"notes\": \"Paiement effectue par l'agriculteur\"\n}"
+            },
+            "url": "{{base_url}}/api/orders/{{order_id}}/declare-payment"
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 - Avis",
+      "item": [
+        {
+          "name": "Creer un avis",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"{{order_id}}\",\n  \"rating\": 5,\n  \"comment\": \"Service conforme et prestataire professionnel\"\n}"
+            },
+            "url": "{{base_url}}/api/reviews"
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 - Litiges",
+      "item": [
+        {
+          "name": "Ouvrir un litige",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const response = pm.response.json();",
+                  "if (response.dispute && response.dispute._id) {",
+                  "  pm.collectionVariables.set('dispute_id', response.dispute._id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"{{order_id}}\",\n  \"category\": \"NON_PERFORMANCE\",\n  \"description\": \"La prestation n'a pas ete realisee selon les modalites convenues\",\n  \"evidenceUrls\": []\n}"
+            },
+            "url": "{{base_url}}/api/disputes"
+          }
+        },
+        {
+          "name": "Modifier un litige (ADMIN)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"RESOLVED\",\n  \"adminDecision\": \"Litige examine\"\n}"
+            },
+            "url": "{{base_url}}/api/disputes/{{dispute_id}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 - Profil",
+      "item": [
+        {
+          "name": "Modifier le profil",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Jean Koffi\",\n  \"email\": \"jean@example.com\",\n  \"region\": \"Maritime\",\n  \"locality\": \"Agoe\",\n  \"activeRole\": \"FARMER\"\n}"
+            },
+            "url": "{{base_url}}/api/users/profile"
+          }
+        },
+        {
+          "name": "Televerser les pieces",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "docs",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            },
+            "url": "{{base_url}}/api/users/verification-docs"
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 - Administration",
+      "item": [
+        {
+          "name": "Statistiques",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/stats"
+          }
+        },
+        {
+          "name": "Lister les utilisateurs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/users?page=1&limit=20"
+          }
+        },
+        {
+          "name": "Lister les machines",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/machines?page=1&limit=20"
+          }
+        },
+        {
+          "name": "Lister les commandes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/orders?page=1&limit=20"
+          }
+        },
+        {
+          "name": "Lister les paiements",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/payments?page=1&limit=20"
+          }
+        },
+        {
+          "name": "Verifier ou contester un paiement",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"VERIFIED\"\n}"
+            },
+            "url": "{{base_url}}/api/admin/payments/{{payment_id}}/status"
+          }
+        },
+        {
+          "name": "Exporter les utilisateurs en CSV",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/admin/export?type=users"
+          }
+        }
+      ]
+    }
+  ]
+}

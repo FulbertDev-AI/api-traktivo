@@ -4,7 +4,7 @@ const requestController = require('../controllers/request.controller');
 const { protect, authorize } = require('../middlewares/auth');
 const validate = require('../middlewares/validate');
 const { createRequestSchema } = require('../validations/request.validation');
-const { serveYeriaView, serveControllerResult } = require('../utils/yeria');
+const { serveYeriaView, serveYeriaFeedback } = require('../utils/yeria');
 
 const router = express.Router();
 
@@ -59,15 +59,15 @@ const renderRequestForm = (req, res, next) =>
 router.get(['/requests/yeria/new', '/yeria/requests/new'], renderRequestForm);
 router.post(
     ['/requests/yeria/new', '/yeria/requests/new'],
+    serveYeriaFeedback(
+        'Demande envoyée avec succès',
+        'Votre demande de location a été enregistrée.'
+    ),
     protect,
     authorize('FARMER'),
     mapYeriaRequestBody,
     validate(createRequestSchema),
-    serveControllerResult(
-        requestController.createRequest,
-        'Demande envoyée',
-        'Votre demande de location a été enregistrée.'
-    )
+    requestController.createRequest
 );
 
 router.post('/requests', protect, authorize('FARMER'), validate(createRequestSchema), requestController.createRequest);

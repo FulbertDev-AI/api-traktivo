@@ -2,7 +2,7 @@ const express = require('express');
 const { YeriaUI } = require('@numerum-tech/yeriasdk');
 const disputeController = require('../controllers/dispute.controller');
 const { protect, authorize } = require('../middlewares/auth');
-const { serveYeriaView, serveControllerResult } = require('../utils/yeria');
+const { serveYeriaView, serveYeriaFeedback } = require('../utils/yeria');
 
 const router = express.Router();
 
@@ -35,12 +35,12 @@ router.get(['/disputes/yeria/new', '/yeria/disputes/new'], (req, res, next) =>
 );
 router.post(
     ['/disputes/yeria/new', '/yeria/disputes/new'],
-    protect,
-    serveControllerResult(
-        disputeController.createDispute,
+    serveYeriaFeedback(
         'Signalement envoyé',
         'Votre déclaration de litige a été enregistrée pour examen.'
-    )
+    ),
+    protect,
+    disputeController.createDispute
 );
 
 router.post('/disputes', protect, disputeController.createDispute);

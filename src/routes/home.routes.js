@@ -42,7 +42,7 @@ const buildActionIcons = () => ({
 const createHomeView = () => {
     const icons = buildActionIcons();
 
-    return YeriaUI.createActionListView('yeria/home', 'Traktivo')
+    return YeriaUI.createActionListView('yeria-home', 'Traktivo')
         .setIntro(
             'Location de machines agricoles au Togo. Choisissez une action pour continuer.'
         )
@@ -201,7 +201,7 @@ const callBuilderIfExists = async (
 /**
  * Résolution d'une action vers sa vue correspondante.
  */
-const resolveActionView = async (actionCode, userId) => {
+const resolveActionView = async (actionCode, req) => {
     if (!actionCode) {
         return null;
     }
@@ -224,7 +224,7 @@ const resolveActionView = async (actionCode, userId) => {
         if (
             typeof orderRoutes.resolveOrderCardByCode === 'function'
         ) {
-            return await orderRoutes.resolveOrderCardByCode(actionCode, userId);
+            return await orderRoutes.resolveOrderCardByCode(actionCode, req.user?._id);
         }
     }
 
@@ -269,7 +269,7 @@ const resolveActionView = async (actionCode, userId) => {
                 'buildOrdersView',
                 'buildOrdersListView',
                 'buildMyOrdersView',
-            ], [userId]);
+            ], [req.user?._id || null]);
 
         case 'disputes':
 
@@ -325,6 +325,15 @@ const dispatchHomeAction = async (req, res, next) => {
     const actionCode = extractActionCode(req);
 
     if (
+        !req.user &&
+        (actionCode === 'my_orders' || (typeof actionCode === 'string' && actionCode.startsWith('order:')))
+    ) {
+        if (req.headers.authorization) {
+            return protect(req, res, () => dispatchHomeAction(req, res, next));
+        }
+    }
+
+    if (
         actionCode === 'no-machines' ||
         actionCode === 'no-orders'
     ) {
@@ -333,7 +342,7 @@ const dispatchHomeAction = async (req, res, next) => {
 
     const resolveAndRender = async () => {
         try {
-            const targetView = await resolveActionView(actionCode, req.user?._id);
+            const targetView = await resolveActionView(actionCode, req);
 
             if (!targetView) {
                 return res.status(404).json({
@@ -349,13 +358,6 @@ const dispatchHomeAction = async (req, res, next) => {
             return next(error);
         }
     };
-
-    const requiresIdentity = actionCode === 'my_orders'
-        || (typeof actionCode === 'string' && actionCode.startsWith('order:'));
-
-    if (requiresIdentity) {
-        return protect(req, res, resolveAndRender);
-    }
 
     return resolveAndRender();
 };

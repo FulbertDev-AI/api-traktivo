@@ -11,6 +11,7 @@ jest.mock('@numerum-tech/yeriasdk', () => {
         let proxy;
         proxy = new Proxy(view, {
             get(target, property) {
+                if (property === 'then') return undefined;
                 if (property in target) return target[property];
                 return (...args) => {
                     if (property === 'setIntro') target.content.intro = args[0];
@@ -39,6 +40,11 @@ jest.mock('@numerum-tech/yeriasdk', () => {
 
 jest.mock('../src/utils/yeria', () => ({
     serveYeriaView: (view, res) => res.json({ view }),
+    serveYeriaFeedback: (title, description) => (req, res, next) => {
+        const originalJson = res.json.bind(res);
+        res.json = (result) => originalJson({ result, title, description });
+        next();
+    },
     serveControllerResult: (controller) => controller
 }));
 
@@ -50,7 +56,7 @@ describe('Yeria mobile routes', () => {
         const response = await request(app).get('/api/yeria/home');
 
         expect(response.status).toBe(200);
-        expect(response.body.view.id).toBe('yeria/home');
+        expect(response.body.view.id).toBe('yeria-home');
         expect(response.body.view.type).toBe('ActionList');
         expect(response.body.view.content.actions.map(({ code }) => code)).toEqual([
             'browse_machines',
@@ -58,7 +64,8 @@ describe('Yeria mobile routes', () => {
             'new_machine',
             'new_request',
             'my_orders',
-            'disputes'
+            'disputes',
+            'about_traktivo'
         ]);
     });
 
@@ -66,7 +73,7 @@ describe('Yeria mobile routes', () => {
         const response = await request(app).get('/api');
 
         expect(response.status).toBe(200);
-        expect(response.body.view.id).toBe('yeria/home');
+        expect(response.body.view.id).toBe('yeria-home');
     });
 
     test('dispatches public home actions to the corresponding Yeria views', async () => {

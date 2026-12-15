@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { createPrivateKey } = require('crypto');
 const { YeriaApp, YeriaUI } = require('@numerum-tech/yeriasdk');
 
 let yeriaApp;
@@ -48,6 +49,15 @@ const getYeriaApp = () => {
         throw new Error('La clé privée Yeria est vide');
     }
 
+    try {
+        const parsedKey = createPrivateKey(privateKey);
+        if (parsedKey.asymmetricKeyType !== 'ed25519') {
+            throw new Error('Unexpected key type');
+        }
+    } catch {
+        throw new Error('La clé privée Yeria doit être une clé Ed25519 PEM valide et non chiffrée.');
+    }
+
     yeriaApp = new YeriaApp({
         appId: YERIA_APP_ID,
         baseUrl: baseUrl.toString().replace(/\/+$/, ''),
@@ -67,6 +77,53 @@ const serveYeriaView = (view, res, next) => {
     } catch (error) {
         return next(error);
     }
+};
+
+const getYeriaFailureDescription = (result, statusCode) => {
+    if (statusCode >= 500) {
+        return 'Une erreur technique est survenue. Veuillez réessayer plus tard.';
+    }
+    if (statusCode === 401) {
+        return 'Connectez-vous pour effectuer cette action.';
+    }
+    if (statusCode === 403) {
+        return 'Votre rôle ne vous permet pas d’effectuer cette action.';
+    }
+    if (Array.isArray(result?.details) && result.details.length) {
+        const messages = result.details.map(({ message }) => message).filter(Boolean);
+        if (messages.length) return `Vérifiez les informations saisies : ${messages.join(' ')}`;
+    }
+    if (result?.error) return String(result.error);
+    return 'L’action n’a pas pu être effectuée. Vérifiez les informations et réessayez.';
+};
+
+const serveYeriaFeedback = (successTitle, successDescription) => (req, res, next) => {
+    const originalJson = res.json.bind(res);
+
+    res.json = (result) => {
+        res.json = originalJson;
+        const failed = res.statusCode >= 400 || Boolean(result?.error);
+        const title = typeof successTitle === 'function' ? successTitle(req) : successTitle;
+        const description = typeof successDescription === 'function'
+            ? successDescription(req)
+            : successDescription;
+        const view = YeriaUI.createCardView(
+            'yeria/result',
+            failed ? 'Action non effectuée' : title
+        ).setDescription(
+            failed
+                ? getYeriaFailureDescription(result, res.statusCode)
+                : description
+        );
+
+        try {
+            return originalJson(getYeriaApp().serve(view));
+        } catch (error) {
+            return next(error);
+        }
+    };
+
+    next();
 };
 
 const serveControllerResult = (controller, title, description) => (req, res, next) => {
@@ -89,4 +146,4 @@ const serveControllerResult = (controller, title, description) => (req, res, nex
     return controller(req, res, next);
 };
 
-module.exports = { getYeriaApp, serveYeriaView, serveControllerResult };
+module.exports = { getYeriaApp, serveYeriaView, serveYeriaFeedback, serveControllerResult };

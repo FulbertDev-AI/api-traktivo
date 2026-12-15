@@ -5,7 +5,7 @@ const quoteController = require('../controllers/quote.controller');
 const { protect, authorize } = require('../middlewares/auth');
 const validate = require('../middlewares/validate');
 const { createQuoteSchema } = require('../validations/quote.validation');
-const { serveYeriaView, serveControllerResult } = require('../utils/yeria');
+const { serveYeriaView, serveYeriaFeedback } = require('../utils/yeria');
 
 const router = express.Router();
 
@@ -63,35 +63,33 @@ router.get('/yeria/:id/respond', protect, (req, res, next) =>
 );
 router.post(
     ['/quotes/yeria/new', '/yeria/quotes/new'],
+    serveYeriaFeedback('Devis envoyé', 'Votre proposition a été transmise au demandeur.'),
     protect,
     authorize('OWNER'),
     validate(createQuoteSchema),
-    serveControllerResult(
-        quoteController.createQuote,
-        'Devis envoyé',
-        'Votre proposition a été transmise au demandeur.'
-    )
+    quoteController.createQuote
 );
 const respondToQuote = (req, res, next) => {
     if (req.body.decision === 'accept') {
-        return serveControllerResult(
-            quoteController.acceptQuote,
-            'Devis accepté',
-            'La réservation a été créée et reste à régler selon les étapes prévues.'
-        )(req, res, next);
+        return quoteController.acceptQuote(req, res, next);
     }
     if (req.body.decision === 'reject') {
         req.body.reason = req.body.comment;
-        return serveControllerResult(
-            quoteController.rejectQuote,
-            'Devis refusé',
-            'Votre réponse a été enregistrée.'
-        )(req, res, next);
+        return quoteController.rejectQuote(req, res, next);
     }
     return res.status(400).json({ error: 'Choisissez une décision valide.' });
 };
-router.post('/quotes/yeria/:id/respond', protect, respondToQuote);
-router.post('/yeria/:id/respond', protect, respondToQuote);
+router.post(
+    ['/quotes/yeria/:id/respond', '/yeria/:id/respond'],
+    serveYeriaFeedback(
+        (req) => req.body.decision === 'accept' ? 'Devis accepté' : 'Devis refusé',
+        (req) => req.body.decision === 'accept'
+            ? 'La réservation a été créée et reste à régler selon les étapes prévues.'
+            : 'Votre réponse a été enregistrée.'
+    ),
+    protect,
+    respondToQuote
+);
 
 router.post('/quotes', protect, authorize('OWNER'), validate(createQuoteSchema), quoteController.createQuote);
 router.patch('/quotes/:id/accept', protect, quoteController.acceptQuote);

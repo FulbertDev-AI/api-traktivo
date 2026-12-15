@@ -3,7 +3,7 @@ const router = express.Router();
 const { YeriaUI } = require('@numerum-tech/yeriasdk');
 const reviewController = require('../controllers/review.controller');
 const { protect } = require('../middlewares/auth');
-const { serveYeriaView, serveControllerResult } = require('../utils/yeria');
+const { serveYeriaView, serveYeriaFeedback } = require('../utils/yeria');
 
 /* ==========================================================
  * 1. VUES YERIA (Interface Mobile - Avis et Évaluations)
@@ -29,8 +29,9 @@ router.get('/yeria/new', (req, res, next) => {
 
 router.post(
     '/yeria/new',
+    serveYeriaFeedback('Avis enregistré', 'Votre avis a été enregistré.'),
     protect,
-    serveControllerResult(reviewController.createReview, 'Avis enregistré', 'Votre avis a été enregistré.')
+    reviewController.createReview
 );
 router.post('/', protect, reviewController.createReview);
 

@@ -7,9 +7,10 @@ const { serveYeriaView, serveControllerResult } = require('../utils/yeria');
 
 const router = express.Router();
 
-const createOrdersListView = async (userId) => {
+const createOrdersListView = async (userId = null) => {
     if (!userId) {
-        throw new Error('Un utilisateur connecté est requis pour consulter les commandes.');
+        return YeriaUI.createCardView('orders/yeria/access-required', 'Connexion requise')
+            .setDescription('Connectez-vous pour consulter vos commandes.');
     }
 
     const filter = { $or: [{ farmerId: userId }, { ownerId: userId }] };
@@ -132,10 +133,10 @@ router.post('/orders/yeria/my-orders/list', protect, async (req, res, next) => {
             return renderOrdersList(req, res, next);
         }
 
-        const query = { _id: orderId };
-        if (req.user?._id) {
-            query.$or = [{ farmerId: req.user._id }, { ownerId: req.user._id }];
-        }
+        const query = {
+            _id: orderId,
+            $or: [{ farmerId: req.user._id }, { ownerId: req.user._id }]
+        };
 
         const order = await Order.findOne(query).populate('machineId', 'name').lean();
         if (!order) {
@@ -166,10 +167,10 @@ router.post('/orders/:id/declare-payment', protect, orderController.declarePayme
 router.buildOrdersListView = createOrdersListView;
 router.buildOrderCardView = createOrderCardView;
 
-const resolveOrderCardByCode = async (code, userId) => {
+const resolveOrderCardByCode = async (code, userId = null) => {
     const orderId = typeof code === 'string' ? code.replace(/^order:/, '') : '';
-    if (!/^[a-f\d]{24}$/i.test(orderId)) {
-        return createOrdersListView(userId);
+    if (!userId || !/^[a-f\d]{24}$/i.test(orderId)) {
+        return createOrdersListView(null);
     }
     const order = await Order.findOne({
         _id: orderId,
