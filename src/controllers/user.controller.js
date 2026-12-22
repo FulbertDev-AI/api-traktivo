@@ -1,4 +1,9 @@
+const path = require('path');
+const fs = require('fs');
 const { User } = require('../models');
+const { uploadsRoot, verificationRoot } = require('../config/uploads');
+
+const verificationUrlPrefix = '/api/users/verification-docs/';
 
 exports.updateProfile = async (req, res, next) => {
     try {
@@ -27,7 +32,7 @@ exports.uploadVerificationDocs = async (req, res, next) => {
             return res.status(400).json({ error: 'Aucun fichier fourni' });
         }
 
-        const urls = req.files.map(file => `/uploads/${file.filename}`);
+        const urls = req.files.map(file => `${verificationUrlPrefix}${file.filename}`);
 
         const user = await User.findByIdAndUpdate(
             req.user._id,
@@ -41,5 +46,48 @@ exports.uploadVerificationDocs = async (req, res, next) => {
         res.json({ message: 'Documents envoyés pour vérification', user });
     } catch (error) {
         next(error);
+    }
+};
+
+exports.getVerificationDoc = async (req, res, next) => {
+    try {
+        const filename = req.params.filename;
+        if (!filename || path.basename(filename) !== filename) {
+            return res.status(400).json({ error: 'Nom de fichier invalide' });
+        }
+
+        const references = [
+            `${verificationUrlPrefix}${filename}`,
+            `/uploads/${filename}`,
+            filename
+        ];
+
+        const owner = await User.findOne({ verificationDocs: { $in: references } })
+            .select('_id roles');
+        if (!owner) {
+            return res.status(404).json({ error: 'Document introuvable' });
+        }
+
+        const isAdmin = Array.isArray(req.user.roles) && req.user.roles.includes('ADMIN');
+        if (!isAdmin && owner._id.toString() !== req.user._id.toString()) {
+            return res.status(403).json({ error: 'Accès refusé à ce document' });
+        }
+
+        // Les nouveaux fichiers sont dans uploads/verification ; les anciens
+        // peuvent encore se trouver dans uploads/.
+        const candidatePaths = [
+            path.join(verificationRoot, filename),
+            path.join(uploadsRoot, filename)
+        ];
+        const filePath = candidatePaths.find((candidate) => fs.existsSync(candidate));
+        if (!filePath) {
+            return res.status(404).json({ error: 'Document introuvable' });
+        }
+
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        return res.sendFile(filePath);
+    } catch (error) {
+        return next(error);
     }
 };

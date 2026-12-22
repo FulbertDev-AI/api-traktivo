@@ -1,16 +1,18 @@
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const { uploadsRoot, verificationRoot } = require('../config/uploads');
 
-// Créer le dossier uploads s'il n'existe pas
-const uploadDir = process.env.UPLOAD_DIR || './uploads';
-if (!fs.existsSync(uploadDir)) {
-    fs.mkdirSync(uploadDir, { recursive: true });
+// Créer les dossiers d'upload s'ils n'existent pas
+for (const directory of [uploadsRoot, verificationRoot]) {
+    if (!fs.existsSync(directory)) {
+        fs.mkdirSync(directory, { recursive: true });
+    }
 }
 
-const storage = multer.diskStorage({
+const createStorage = (destination) => multer.diskStorage({
     destination: (req, file, cb) => {
-        cb(null, uploadDir);
+        cb(null, destination);
     },
     filename: (req, file, cb) => {
         const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
@@ -29,10 +31,21 @@ const fileFilter = (req, file, cb) => {
     cb(new Error('Seuls les fichiers images (jpg, png, webp) sont autorisés'));
 };
 
-const upload = multer({
-    storage: storage,
+const uploadOptions = {
     limits: { fileSize: parseInt(process.env.MAX_UPLOAD_MB || 5) * 1024 * 1024 }, // 5MB max
     fileFilter: fileFilter
+};
+
+const upload = multer({
+    ...uploadOptions,
+    storage: createStorage(uploadsRoot)
+});
+
+// Les pièces d'identité sont stockées hors du dossier public des photos.
+const verificationUpload = multer({
+    ...uploadOptions,
+    storage: createStorage(verificationRoot)
 });
 
 module.exports = upload;
+module.exports.verificationUpload = verificationUpload;

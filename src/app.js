@@ -84,18 +84,6 @@ app.use(
     })
 );
 
-// Répertoire des fichiers téléversés.
-const uploadsPath = path.resolve(
-    __dirname,
-    '..',
-    'uploads'
-);
-
-app.use(
-    '/uploads',
-    express.static(uploadsPath)
-);
-
 /**
  * =========================================================
  * TRAITEMENT DES REQUÊTES
@@ -113,6 +101,22 @@ app.use(
         extended: true
     })
 );
+
+/**
+ * =========================================================
+ * FICHIERS TÉLÉVERSÉS
+ * =========================================================
+ *
+ * Plus aucun dossier n'est exposé via express.static.
+ * Seules les photos référencées par une machine sont servies
+ * publiquement ; les pièces d'identité passent par une route
+ * authentifiée (/api/users/verification-docs/:filename).
+ */
+
+const uploadRoutes = require('./routes/upload.routes');
+
+app.use('/uploads', uploadRoutes);
+app.use('/api/uploads', uploadRoutes);
 
 /**
  * =========================================================
