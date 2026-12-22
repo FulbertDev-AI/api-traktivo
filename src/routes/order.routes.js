@@ -2,10 +2,12 @@ const express = require('express');
 const { YeriaUI } = require('@numerum-tech/yeriasdk');
 const { Order } = require('../models');
 const orderController = require('../controllers/order.controller');
-const { protect } = require('../middlewares/auth');
-const { serveYeriaView, serveControllerResult } = require('../utils/yeria');
+const { protect, requireActiveAccount } = require('../middlewares/auth');
+const { serveYeriaView, serveControllerResult, serveYeriaFeedback } = require('../utils/yeria');
 
 const router = express.Router();
+
+const isValidOrderId = (id) => /^[a-f\d]{24}$/i.test(id || '');
 
 const createOrdersListView = async (userId = null) => {
     if (!userId) {
@@ -63,6 +65,18 @@ const createOrderCardView = (order) => {
 
     if (process.env.YERIA_BASE_URL) {
         const baseUrl = process.env.YERIA_BASE_URL.replace(/\/+$/, '');
+        if (['CONFIRMED', 'IN_PROGRESS'].includes(order.status)) {
+            view.addAction('Location terminée', 'GET', {
+                href: `${baseUrl}/orders/yeria/${order._id}/complete`,
+                variant: 'primary'
+            });
+        }
+        if (order.status === 'COMPLETED') {
+            view.addAction('Laisser un avis', 'GET', {
+                href: `${baseUrl}/reviews/yeria/new?orderId=${order._id}`,
+                variant: 'primary'
+            });
+        }
         view.addAction('Signaler un litige', 'GET', {
             href: `${baseUrl}/disputes/yeria/new?orderId=${order._id}`,
             variant: 'secondary'
@@ -74,6 +88,17 @@ const createOrderCardView = (order) => {
     }
     return view;
 };
+
+const createCompletionFormView = (order) => YeriaUI.createFormView(
+    `orders/yeria/${order._id}/complete`,
+    'Location terminée'
+)
+    .setIntro([
+        `Confirmez la fin de la location ${order.reference}.`,
+        'Les deux parties pourront ensuite déposer un avis sur cette commande.'
+    ].join(' '))
+    .addTextField('completionNotes', 'Notes de clôture (facultatif)', false)
+    .submitButton('Marquer la location comme terminée', 'POST');
 
 const createPaymentFormView = (orderId) => YeriaUI.createFormView(
     `orders/yeria/${orderId}/declare-payment`,
@@ -154,6 +179,7 @@ router.get('/orders/yeria/:id/declare-payment', protect, (req, res, next) =>
 router.post(
     '/orders/yeria/:id/declare-payment',
     protect,
+    requireActiveAccount,
     serveControllerResult(
         orderController.declarePayment,
         'Déclaration enregistrée',
@@ -161,8 +187,44 @@ router.post(
     )
 );
 
+const renderCompletionForm = async (req, res, next) => {
+    try {
+        if (!isValidOrderId(req.params.id)) {
+            return res.status(404).json({ error: 'Commande introuvable.' });
+        }
+        const order = await Order.findOne({
+            _id: req.params.id,
+            $or: [{ farmerId: req.user._id }, { ownerId: req.user._id }]
+        }).populate('machineId', 'name').lean();
+        if (!order) {
+            return res.status(404).json({ error: 'Commande introuvable.' });
+        }
+        if (!['CONFIRMED', 'IN_PROGRESS'].includes(order.status)) {
+            return res.status(409).json({
+                error: 'Cette location ne peut pas être clôturée dans son état actuel.'
+            });
+        }
+        return serveYeriaView(createCompletionFormView(order), res, next);
+    } catch (error) {
+        return next(error);
+    }
+};
+
+router.get('/orders/yeria/:id/complete', protect, requireActiveAccount, renderCompletionForm);
+router.post(
+    '/orders/yeria/:id/complete',
+    serveYeriaFeedback(
+        'Location terminée',
+        'Les avis sont maintenant ouverts pour cette commande.'
+    ),
+    protect,
+    requireActiveAccount,
+    orderController.completeOrder
+);
+
 router.get('/orders/my-orders', protect, orderController.getMyOrders);
-router.post('/orders/:id/declare-payment', protect, orderController.declarePayment);
+router.post('/orders/:id/declare-payment', protect, requireActiveAccount, orderController.declarePayment);
+router.patch('/orders/:id/complete', protect, requireActiveAccount, orderController.completeOrder);
 
 router.buildOrdersListView = createOrdersListView;
 router.buildOrderCardView = createOrderCardView;

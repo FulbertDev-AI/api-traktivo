@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { YeriaUI } = require('@numerum-tech/yeriasdk');
 const reviewController = require('../controllers/review.controller');
-const { protect } = require('../middlewares/auth');
+const { protect, requireActiveAccount } = require('../middlewares/auth');
 const { serveYeriaView, serveYeriaFeedback } = require('../utils/yeria');
 
 /* ==========================================================
@@ -10,14 +10,20 @@ const { serveYeriaView, serveYeriaFeedback } = require('../utils/yeria');
  * ========================================================== */
 
 router.get('/yeria/new', (req, res, next) => {
+    const orderId = typeof req.query.orderId === 'string' ? req.query.orderId : '';
     const view = YeriaUI.createFormView('reviews/yeria/new', 'Laisser un avis')
-        .setIntro('Partagez votre expérience sur la location de la machine')
+        .setIntro('Partagez votre expérience sur la location de la machine. Un avis n’est possible que pour une location terminée.')
 
-        .addTextField('orderId', 'Identifiant de la commande', true)
         .addNumberField('rating', 'Note sur 5 (ex: 5)', true)
         .addTextField('comment', 'Votre commentaire ou retour d\'expérience', true)
 
         .submitButton('Envoyer l\'avis', 'POST');
+
+    if (orderId) {
+        view.addHiddenField('orderId', 'Commande', orderId);
+    } else {
+        view.addTextField('orderId', 'Identifiant de la commande', true);
+    }
 
     return serveYeriaView(view, res, next);
 });
@@ -31,8 +37,9 @@ router.post(
     '/yeria/new',
     serveYeriaFeedback('Avis enregistré', 'Votre avis a été enregistré.'),
     protect,
+    requireActiveAccount,
     reviewController.createReview
 );
-router.post('/', protect, reviewController.createReview);
+router.post('/', protect, requireActiveAccount, reviewController.createReview);
 
 module.exports = router;

@@ -55,3 +55,51 @@ exports.declarePayment = async (req, res, next) => {
         next(error);
     }
 };
+
+exports.completeOrder = async (req, res, next) => {
+    try {
+        const { completionNotes } = req.body || {};
+        if (completionNotes !== undefined && (typeof completionNotes !== 'string' || completionNotes.length > 500)) {
+            return res.status(400).json({ error: 'Les notes de clôture doivent être un texte de 500 caractères maximum.' });
+        }
+
+        const order = await Order.findById(req.params.id);
+        if (!order) return res.status(404).json({ error: 'Commande introuvable' });
+
+        const isParticipant = order.farmerId.toString() === req.user._id.toString()
+            || order.ownerId.toString() === req.user._id.toString();
+        const isAdmin = Array.isArray(req.user.roles) && req.user.roles.includes('ADMIN');
+        if (!isParticipant && !isAdmin) {
+            return res.status(403).json({ error: 'Non autorisé à clôturer cette commande' });
+        }
+
+        if (order.status === 'COMPLETED') {
+            return res.status(409).json({ error: 'Cette location est déjà terminée.' });
+        }
+        if (!['CONFIRMED', 'IN_PROGRESS'].includes(order.status)) {
+            return res.status(409).json({
+                error: 'Seule une location confirmée ou en cours peut être marquée comme terminée.'
+            });
+        }
+
+        const update = {
+            status: 'COMPLETED',
+            completedAt: new Date()
+        };
+        if (completionNotes !== undefined) update.completionNotes = completionNotes.trim();
+
+        // Mise à jour conditionnelle pour éviter deux clôtures concurrentes.
+        const updatedOrder = await Order.findOneAndUpdate(
+            { _id: order._id, status: { $in: ['CONFIRMED', 'IN_PROGRESS'] } },
+            { $set: update },
+            { new: true, runValidators: true }
+        );
+        if (!updatedOrder) {
+            return res.status(409).json({ error: 'Cette location a déjà été clôturée ou son état a changé.' });
+        }
+
+        res.json({ message: 'Location terminée. Les avis sont maintenant ouverts.', order: updatedOrder });
+    } catch (error) {
+        next(error);
+    }
+};

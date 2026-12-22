@@ -39,7 +39,8 @@ const OrderSchema = new mongoose.Schema({
         default: 'PENDING_CONFIRMATION'
     },
     cancellationReason: { type: String },
-    completionNotes: { type: String }
+    completionNotes: { type: String },
+    completedAt: { type: Date }
 }, { timestamps: true });
 
 OrderSchema.index({ farmerId: 1, status: 1 });

@@ -55,9 +55,10 @@ jest.mock('@numerum-tech/yeriasdk', () => {
 
 jest.mock('../src/middlewares/auth', () => ({
     protect: (req, _res, next) => {
-        req.user = { _id: '64b000000000000000000001', roles: [] };
+        req.user = { _id: '64b000000000000000000001', roles: [], status: 'ACTIVE' };
         return next();
     },
+    requireActiveAccount: (_req, _res, next) => next(),
     authorize: () => (_req, _res, next) => next()
 }));
 
@@ -66,10 +67,13 @@ const request = require('supertest');
 const { Order } = require('../src/models');
 const orderRoutes = require('../src/routes/order.routes');
 const homeRoutes = require('../src/routes/home.routes');
-const { serveControllerResult } = require('../src/utils/yeria');
+const { serveControllerResult, serveYeriaFeedback } = require('../src/utils/yeria');
 
 const userId = '64b000000000000000000001';
 const originalEnv = { ...process.env };
+const testPrivateKey = () => require('crypto')
+    .generateKeyPairSync('ed25519')
+    .privateKey.export({ type: 'pkcs8', format: 'pem' });
 
 const createOrdersQuery = (orders) => {
     const query = {
@@ -143,10 +147,38 @@ test('lists the user’s orders as actions that open individual order cards', as
     expect(card.content.title).toBe(order.reference);
 });
 
+test('exposes completion and review actions only when allowed by status', async () => {
+    process.env.YERIA_BASE_URL = 'https://yeria.example/api';
+    const orderId = '64b000000000000000000002';
+    const baseOrder = {
+        _id: orderId,
+        reference: 'TRK-2026-001',
+        status: 'CONFIRMED',
+        startDate: new Date('2026-01-10T00:00:00.000Z'),
+        endDate: new Date('2026-01-12T00:00:00.000Z'),
+        snapshot: { totalAmount: 12500 },
+        machineId: { name: 'Tracteur' }
+    };
+
+    const findOne = jest.spyOn(Order, 'findOne').mockReturnValue(createOrderQuery(baseOrder));
+    const confirmedCard = (await orderRoutes.resolveOrderCardByCode(`order:${orderId}`, userId)).build();
+    const completionAction = confirmedCard.content.actions.find((action) => action.code === 'Location terminée');
+    expect(completionAction).toBeDefined();
+    expect(completionAction.desc.href).toContain(`/orders/yeria/${orderId}/complete`);
+    expect(confirmedCard.content.actions.some((action) => action.code === 'Laisser un avis')).toBe(false);
+
+    findOne.mockReturnValue(createOrderQuery({ ...baseOrder, status: 'COMPLETED' }));
+    const completedCard = (await orderRoutes.resolveOrderCardByCode(`order:${orderId}`, userId)).build();
+    const reviewAction = completedCard.content.actions.find((action) => action.code === 'Laisser un avis');
+    expect(reviewAction).toBeDefined();
+    expect(reviewAction.desc.href).toContain(`/reviews/yeria/new?orderId=${orderId}`);
+    expect(completedCard.content.actions.some((action) => action.code === 'Location terminée')).toBe(false);
+});
+
 test('dispatches the home “Mes commandes” action with the authenticated user', async () => {
     process.env.YERIA_APP_ID = 'traktivo-test';
     process.env.YERIA_BASE_URL = 'https://yeria.example/api';
-    process.env.SERVICE_ED25519_PRIVATE_KEY = 'test-private-key';
+    process.env.SERVICE_ED25519_PRIVATE_KEY = testPrivateKey();
     jest.spyOn(Order, 'find').mockReturnValue(createOrdersQuery([]));
 
     const app = express();
@@ -155,6 +187,7 @@ test('dispatches the home “Mes commandes” action with the authenticated user
 
     const response = await request(app)
         .post('/api/yeria/home')
+        .set('Authorization', 'Bearer test-token')
         .send({ code: 'my_orders' });
 
     const { view } = JSON.parse(response.body.payload);
@@ -168,10 +201,46 @@ test('dispatches the home “Mes commandes” action with the authenticated user
     });
 });
 
+test('shows KYC pending and reservation conflict errors in Yeria feedback', () => {
+    process.env.YERIA_APP_ID = 'traktivo-test';
+    process.env.YERIA_BASE_URL = 'https://yeria.example/api';
+    process.env.SERVICE_ED25519_PRIVATE_KEY = testPrivateKey();
+
+    const runFeedback = (status, body) => {
+        const res = {
+            statusCode: 200,
+            status(code) {
+                this.statusCode = code;
+                return this;
+            },
+            json(value) {
+                this.body = value;
+                return this;
+            }
+        };
+        const middleware = serveYeriaFeedback('Succès', 'Description de succès');
+        middleware({}, res, () => {});
+        res.status(status).json(body);
+        return JSON.parse(res.body.payload).view;
+    };
+
+    const kycView = runFeedback(403, {
+        error: 'Compte en attente de validation : cette action est disponible après vérification de votre identité.',
+        code: 'KYC_PENDING'
+    });
+    expect(kycView.content.description).toContain('attente de validation');
+
+    const conflictView = runFeedback(409, {
+        error: 'Cette machine est déjà réservée sur cette période.',
+        code: 'RESERVATION_CONFLICT'
+    });
+    expect(conflictView.content.description).toContain('déjà réservée');
+});
+
 test('returns successful form submissions as success MessageViews', () => {
     process.env.YERIA_APP_ID = 'traktivo-test';
     process.env.YERIA_BASE_URL = 'https://yeria.example/api';
-    process.env.SERVICE_ED25519_PRIVATE_KEY = 'test-private-key';
+    process.env.SERVICE_ED25519_PRIVATE_KEY = testPrivateKey();
 
     const response = {
         statusCode: 201,
