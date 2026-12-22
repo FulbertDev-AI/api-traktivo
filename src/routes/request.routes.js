@@ -1,7 +1,7 @@
 const express = require('express');
 const { YeriaUI } = require('@numerum-tech/yeriasdk');
 const requestController = require('../controllers/request.controller');
-const { protect, authorize } = require('../middlewares/auth');
+const { protect, requireActiveAccount, authorize } = require('../middlewares/auth');
 const validate = require('../middlewares/validate');
 const { createRequestSchema } = require('../validations/request.validation');
 const { serveYeriaView, serveYeriaFeedback } = require('../utils/yeria');
@@ -64,13 +64,14 @@ router.post(
         'Votre demande de location a été enregistrée.'
     ),
     protect,
+    requireActiveAccount,
     authorize('FARMER'),
     mapYeriaRequestBody,
     validate(createRequestSchema),
     requestController.createRequest
 );
 
-router.post('/requests', protect, authorize('FARMER'), validate(createRequestSchema), requestController.createRequest);
+router.post('/requests', protect, requireActiveAccount, authorize('FARMER'), validate(createRequestSchema), requestController.createRequest);
 router.get('/requests/my-requests', protect, authorize('FARMER'), requestController.getMyRequests);
 router.get('/requests/available-for-owner', protect, authorize('OWNER'), requestController.getRequestsForOwner);
 

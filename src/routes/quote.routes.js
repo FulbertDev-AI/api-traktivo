@@ -2,7 +2,7 @@ const express = require('express');
 const { YeriaUI } = require('@numerum-tech/yeriasdk');
 const { Quote } = require('../models');
 const quoteController = require('../controllers/quote.controller');
-const { protect, authorize } = require('../middlewares/auth');
+const { protect, requireActiveAccount, authorize } = require('../middlewares/auth');
 const validate = require('../middlewares/validate');
 const { createQuoteSchema } = require('../validations/quote.validation');
 const { serveYeriaView, serveYeriaFeedback } = require('../utils/yeria');
@@ -65,6 +65,7 @@ router.post(
     ['/quotes/yeria/new', '/yeria/quotes/new'],
     serveYeriaFeedback('Devis envoyé', 'Votre proposition a été transmise au demandeur.'),
     protect,
+    requireActiveAccount,
     authorize('OWNER'),
     validate(createQuoteSchema),
     quoteController.createQuote
@@ -88,12 +89,13 @@ router.post(
             : 'Votre réponse a été enregistrée.'
     ),
     protect,
+    requireActiveAccount,
     respondToQuote
 );
 
-router.post('/quotes', protect, authorize('OWNER'), validate(createQuoteSchema), quoteController.createQuote);
-router.patch('/quotes/:id/accept', protect, quoteController.acceptQuote);
-router.patch('/quotes/:id/reject', protect, quoteController.rejectQuote);
+router.post('/quotes', protect, requireActiveAccount, authorize('OWNER'), validate(createQuoteSchema), quoteController.createQuote);
+router.patch('/quotes/:id/accept', protect, requireActiveAccount, quoteController.acceptQuote);
+router.patch('/quotes/:id/reject', protect, requireActiveAccount, quoteController.rejectQuote);
 
 router.buildQuoteFormView = createQuoteFormView;
 router.buildQuoteResponseFormView = createQuoteResponseFormView;

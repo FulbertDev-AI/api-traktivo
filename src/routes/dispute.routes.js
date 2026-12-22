@@ -1,7 +1,7 @@
 const express = require('express');
 const { YeriaUI } = require('@numerum-tech/yeriasdk');
 const disputeController = require('../controllers/dispute.controller');
-const { protect, authorize } = require('../middlewares/auth');
+const { protect, requireActiveAccount, authorize } = require('../middlewares/auth');
 const { serveYeriaView, serveYeriaFeedback } = require('../utils/yeria');
 
 const router = express.Router();
@@ -40,10 +40,11 @@ router.post(
         'Votre déclaration de litige a été enregistrée pour examen.'
     ),
     protect,
+    requireActiveAccount,
     disputeController.createDispute
 );
 
-router.post('/disputes', protect, disputeController.createDispute);
+router.post('/disputes', protect, requireActiveAccount, disputeController.createDispute);
 router.patch('/disputes/:id', protect, authorize('ADMIN'), disputeController.updateDispute);
 
 router.buildDisputeFormView = createDisputeFormView;

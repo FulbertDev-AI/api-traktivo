@@ -87,6 +87,9 @@ const getYeriaFailureDescription = (result, statusCode) => {
         return 'Connectez-vous pour effectuer cette action.';
     }
     if (statusCode === 403) {
+        if (result?.code === 'KYC_PENDING' || /attente de validation|v[ée]rification/i.test(result?.error || '')) {
+            return String(result.error);
+        }
         return 'Votre rôle ne vous permet pas d’effectuer cette action.';
     }
     if (Array.isArray(result?.details) && result.details.length) {
