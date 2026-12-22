@@ -15,7 +15,9 @@ afterEach(() => {
 test('configures the Traktivo palette as global Yeria branding', () => {
     process.env.YERIA_APP_ID = 'traktivo-test';
     process.env.YERIA_BASE_URL = 'https://yeria.example/api';
-    process.env.SERVICE_ED25519_PRIVATE_KEY = 'test-private-key';
+    process.env.SERVICE_ED25519_PRIVATE_KEY = require('crypto')
+        .generateKeyPairSync('ed25519')
+        .privateKey.export({ type: 'pkcs8', format: 'pem' });
 
     const { getYeriaApp } = require('../src/utils/yeria');
     getYeriaApp();
