@@ -10,6 +10,8 @@
 - Format de telephone : `+228XXXXXXXX`
 - Identifiants MongoDB : chaines MongoDB ObjectId sur 24 caracteres hexadecimaux
 
+> Les noms, numeros de telephone, references, montants et identifiants presents dans les exemples ci-dessous sont fictifs et fournis a titre d'exemple.
+
 ## Demarrer l'API
 
 ```powershell
@@ -297,7 +299,9 @@ PATCH /api/quotes/:id/accept
 Authorization: Bearer <token>
 ```
 
-Seul l'agriculteur destinataire peut accepter. Cette action cree une commande et bloque la periode de la machine.
+Seul l'agriculteur destinataire peut accepter. Cette action cree une commande et bloque la periode de la machine de facon atomique.
+
+En cas de chevauchement avec une reservation existante ou d'acceptation concurrente, l'API renvoie `409` avec le code `RESERVATION_CONFLICT`. Si le devis a deja ete traite par une requete concurrente, le code est `QUOTE_ALREADY_PROCESSED`.
 
 ### Refuser un devis
 
@@ -347,6 +351,22 @@ Modes autorises :
 
 Important : une declaration de paiement ne signifie pas que le paiement est verifie. Le statut initial reste declaratif jusqu'a verification ou contestation par un administrateur.
 
+### Terminer une location
+
+```http
+PATCH /api/orders/:id/complete
+Authorization: Bearer <token>
+Content-Type: application/json
+```
+
+```json
+{
+  "completionNotes": "Machine restituee en bon etat (exemple)"
+}
+```
+
+Accessible aux participants de la commande ou a un administrateur. La commande doit etre `CONFIRMED` ou `IN_PROGRESS` ; elle passe a `COMPLETED` et les avis deviennent disponibles. Une commande deja cloturee ou dans un autre etat renvoie `409`.
+
 ## Avis
 
 ### Laisser un avis
@@ -365,7 +385,7 @@ Content-Type: application/json
 }
 ```
 
-Un avis n'est possible que pour une commande dont le statut est `COMPLETED` et uniquement pour un participant a cette commande.
+Un avis n'est possible que pour une commande dont le statut est `COMPLETED` (apres clôture explicite de la location) et uniquement pour un participant a cette commande. Une commande non terminee renvoie `409`.
 
 ## Litiges
 
@@ -436,7 +456,16 @@ Authorization: Bearer <token>
 Content-Type: multipart/form-data
 ```
 
-Champ : `docs`, jusqu'a 3 fichiers.
+Champ : `docs`, jusqu'a 3 fichiers. Les fichiers sont stockes dans le dossier prive `VERIFICATION_UPLOAD_DIR` et le compte passe au statut `PENDING`.
+
+### Consulter un justificatif
+
+```http
+GET /api/users/verification-docs/:filename
+Authorization: Bearer <token>
+```
+
+Acces reserve au proprietaire du document ou a un administrateur. Les justificatifs ne sont pas exposes statiquement. Un compte `PENDING` conserve l'acces a son profil et a ses documents, mais les actions sensibles exigent un compte `ACTIVE` (`403`, code `KYC_PENDING`).
 
 ## Administration
 
@@ -496,6 +525,8 @@ Ces routes servent les vues mobiles Yeria et sont accessibles directement ou sou
 | POST | `/quotes/yeria/:id/respond` | Acceptation ou refus Yeria |
 | GET | `/orders/yeria/my-orders/list` | Commandes Yeria |
 | POST | `/orders/yeria/:id/declare-payment` | Declaration Yeria d'un paiement |
+| GET | `/orders/yeria/:id/complete` | Formulaire Yeria de cloture de location |
+| POST | `/orders/yeria/:id/complete` | Cloture Yeria d'une location (`COMPLETED`) |
 | GET | `/disputes/yeria/new` | Formulaire Yeria de litige |
 | POST | `/disputes/yeria/new` | Creation Yeria d'un litige |
 | GET | `/reviews/yeria/new` | Formulaire Yeria d'avis |
@@ -509,15 +540,17 @@ GET /api/icons/:nom-du-fichier
 GET /uploads/:nom-du-fichier
 ```
 
+`/icons` sert les icones Yeria. `/uploads/:filename` ne sert plus un dossier statique : seules les photos effectivement referencees dans `Machine.photos` sont renvoyees. Les justificatifs passent par `GET /api/users/verification-docs/:filename` avec authentification.
+
 ## Erreurs courantes
 
 | Code | Signification |
 |---|---|
 | 400 | Corps invalide ou etat incompatible |
 | 401 | Token absent, invalide ou expire |
-| 403 | Compte suspendu ou role non autorise |
+| 403 | Compte suspendu/ferme (`ACCOUNT_BLOCKED`), KYC en attente (`KYC_PENDING`) ou role non autorise |
 | 404 | Ressource introuvable |
-| 409 | Ressource en conflit |
+| 409 | Ressource en conflit (ex. `RESERVATION_CONFLICT`, commande deja cloturee, avis premature) |
 | 429 | Limite de 100 requetes par 15 minutes depassee |
 | 500 | Erreur interne du serveur |
 
