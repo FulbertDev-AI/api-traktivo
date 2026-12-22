@@ -1,5 +1,51 @@
+const { Types } = require('mongoose');
 const { Quote, Order, Request, RequestLine, Machine, Availability } = require('../models');
 const { v4: uuidv4 } = require('uuid');
+
+const ACTIVE_ORDER_STATUSES = ['PENDING_CONFIRMATION', 'CONFIRMED', 'IN_PROGRESS', 'DISPUTED'];
+
+const toUtcDay = (value) => {
+    const date = new Date(value);
+    return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+};
+
+const buildBookedDays = (startValue, endValue) => {
+    const start = new Date(startValue);
+    const end = new Date(endValue);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+        throw Object.assign(new Error('Dates de réservation invalides'), { status: 400 });
+    }
+
+    const startDay = toUtcDay(start);
+    const endDay = toUtcDay(end);
+    if (endDay < startDay) {
+        throw Object.assign(new Error('La date de fin doit être postérieure ou égale à la date de début'), { status: 400 });
+    }
+
+    const days = [];
+    for (let cursor = startDay; cursor <= endDay; cursor += 24 * 60 * 60 * 1000) {
+        days.push(new Date(cursor).toISOString().slice(0, 10));
+    }
+    return days;
+};
+
+const releaseAvailability = async (availability) => {
+    if (!availability?._id) return;
+    await Availability.deleteOne({ _id: availability._id }).catch(() => {});
+};
+
+const releaseQuoteClaim = async (quote) => {
+    if (!quote?._id) return;
+    await Quote.updateOne(
+        { _id: quote._id, status: 'ACCEPTED' },
+        { $set: { status: 'SENT' } }
+    ).catch(() => {});
+};
+
+const reservationConflictResponse = (res) => res.status(409).json({
+    error: 'Cette machine est déjà réservée sur cette période.',
+    code: 'RESERVATION_CONFLICT'
+});
 
 exports.createQuote = async (req, res, next) => {
     try {
@@ -47,53 +93,140 @@ exports.createQuote = async (req, res, next) => {
 };
 
 exports.acceptQuote = async (req, res, next) => {
+    let claimedQuote = null;
+    let availability = null;
+
     try {
-        const quote = await Quote.findById(req.params.id).populate('requestId');
-        if (!quote) return res.status(404).json({ error: 'Devis introuvable' });
-        if (quote.farmerId.toString() !== req.user._id.toString()) {
+        const existingQuote = await Quote.findById(req.params.id).populate('requestId');
+        if (!existingQuote) return res.status(404).json({ error: 'Devis introuvable' });
+        if (existingQuote.farmerId.toString() !== req.user._id.toString()) {
             return res.status(403).json({ error: 'Non autorisé à accepter ce devis' });
         }
-        if (quote.status !== 'SENT') {
+        if (existingQuote.status !== 'SENT') {
             return res.status(400).json({ error: 'Ce devis ne peut plus être accepté' });
         }
 
-        // 1. Mettre à jour le devis
-        quote.status = 'ACCEPTED';
-        await quote.save();
+        // 1. Réclamer le devis de façon atomique : un seul accept concurrent gagne.
+        claimedQuote = await Quote.findOneAndUpdate(
+            { _id: existingQuote._id, farmerId: req.user._id, status: 'SENT' },
+            { $set: { status: 'ACCEPTED' } },
+            { new: true }
+        ).populate('requestId');
+        if (!claimedQuote) {
+            return res.status(409).json({
+                error: 'Ce devis a déjà été traité.',
+                code: 'QUOTE_ALREADY_PROCESSED'
+            });
+        }
 
-        // 2. Créer la Commande (Order) avec snapshot figé (RG-12) et paiement déclaratif (RG-09)
-        const machine = await Machine.findById(quote.machineId);
+        const request = claimedQuote.requestId;
+        if (!request || !request.startDate || !request.endDate) {
+            await releaseQuoteClaim(claimedQuote);
+            return res.status(400).json({ error: 'Période de réservation introuvable sur la demande.' });
+        }
 
-        const newOrder = await Order.create({
-            reference: `CMD-${Date.now()}`,
-            quoteId: quote._id,
-            farmerId: quote.farmerId,
-            ownerId: quote.ownerId,
-            machineId: quote.machineId,
-            snapshot: {
-                machineName: machine.name,
-                dailyRate: quote.basePricePerDay,
-                days: quote.days,
-                totalAmount: quote.totalAmount,
-                inclusions: quote.inclusions
-            },
-            startDate: quote.requestId.startDate,
-            endDate: quote.requestId.endDate,
-            status: 'CONFIRMED',
-            declarativePaymentStatus: 'UNPAID' // Règle métier stricte
-        });
+        let bookedDays;
+        try {
+            bookedDays = buildBookedDays(request.startDate, request.endDate);
+        } catch (error) {
+            await releaseQuoteClaim(claimedQuote);
+            return res.status(error.status || 400).json({ error: error.message });
+        }
 
-        // 3. Bloquer la disponibilité de la machine
-        await Availability.create({
-            machineId: quote.machineId,
-            startDate: quote.requestId.startDate,
-            endDate: quote.requestId.endDate,
-            type: 'BOOKED',
-            orderId: newOrder._id
-        });
+        const startDate = new Date(request.startDate);
+        const endDate = new Date(request.endDate);
+
+        const machine = await Machine.findById(claimedQuote.machineId);
+        if (!machine) {
+            await releaseQuoteClaim(claimedQuote);
+            return res.status(404).json({ error: 'Machine introuvable' });
+        }
+
+        // 2. Vérifier les réservations existantes (y compris anciens documents
+        // sans bookedDays et commandes actives historiques).
+        const [availabilityConflict, orderConflict] = await Promise.all([
+            Availability.findOne({
+                machineId: claimedQuote.machineId,
+                $or: [
+                    { bookedDays: { $in: bookedDays } },
+                    { startDate: { $lte: endDate }, endDate: { $gte: startDate } }
+                ]
+            }),
+            Order.findOne({
+                machineId: claimedQuote.machineId,
+                status: { $in: ACTIVE_ORDER_STATUSES },
+                startDate: { $lte: endDate },
+                endDate: { $gte: startDate }
+            })
+        ]);
+
+        if (availabilityConflict || orderConflict) {
+            await releaseQuoteClaim(claimedQuote);
+            return reservationConflictResponse(res);
+        }
+
+        // 3. Réserver la période. L'index unique (machineId, bookedDays) rend
+        // l'opération atomique face à deux acceptations simultanées.
+        const orderId = new Types.ObjectId();
+        try {
+            availability = await Availability.create({
+                machineId: claimedQuote.machineId,
+                startDate,
+                endDate,
+                bookedDays,
+                type: 'BOOKED',
+                orderId
+            });
+        } catch (error) {
+            if (error.code === 11000) {
+                await releaseQuoteClaim(claimedQuote);
+                return reservationConflictResponse(res);
+            }
+            throw error;
+        }
+
+        // 4. Créer la Commande (Order) avec snapshot figé (RG-12) et paiement déclaratif (RG-09)
+        let newOrder;
+        try {
+            newOrder = await Order.create({
+                _id: orderId,
+                reference: `CMD-${Date.now()}`,
+                quoteId: claimedQuote._id,
+                farmerId: claimedQuote.farmerId,
+                ownerId: claimedQuote.ownerId,
+                machineId: claimedQuote.machineId,
+                snapshot: {
+                    machineName: machine.name,
+                    dailyRate: claimedQuote.basePricePerDay,
+                    days: claimedQuote.days,
+                    totalAmount: claimedQuote.totalAmount,
+                    inclusions: claimedQuote.inclusions
+                },
+                startDate,
+                endDate,
+                status: 'CONFIRMED',
+                declarativePaymentStatus: 'UNPAID' // Règle métier stricte
+            });
+        } catch (error) {
+            await releaseAvailability(availability);
+            availability = null;
+            await releaseQuoteClaim(claimedQuote);
+            if (error.code === 11000) {
+                return res.status(409).json({
+                    error: 'Cette commande a déjà été créée pour ce devis.',
+                    code: 'ORDER_ALREADY_EXISTS'
+                });
+            }
+            throw error;
+        }
 
         res.status(200).json({ message: 'Devis accepté. La réservation est confirmée.', order: newOrder });
     } catch (error) {
+        await releaseAvailability(availability);
+        await releaseQuoteClaim(claimedQuote);
+        if (error.code === 11000) {
+            return reservationConflictResponse(res);
+        }
         next(error);
     }
 };
