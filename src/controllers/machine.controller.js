@@ -1,9 +1,49 @@
 const { Machine } = require('../models');
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// Liste explicite des champs modifiables par un propriétaire. Le statut,
+// le propriétaire et les photos restent contrôlés par l'API/l'admin.
+const pickMachineFields = (body = {}) => {
+    const data = {};
+    const stringFields = [
+        'name', 'category', 'brand', 'model', 'state', 'description',
+        'currency', 'region', 'locality', 'serviceZone', 'conditions'
+    ];
+
+    for (const field of stringFields) {
+        if (body[field] !== undefined) {
+            data[field] = body[field];
+        }
+    }
+
+    for (const field of ['powerCV', 'dailyRate']) {
+        if (body[field] !== undefined) {
+            data[field] = body[field];
+        }
+    }
+
+    if (body.inclusions && typeof body.inclusions === 'object' && !Array.isArray(body.inclusions)) {
+        data.inclusions = {};
+        if (typeof body.inclusions.driver === 'boolean') data.inclusions.driver = body.inclusions.driver;
+        if (typeof body.inclusions.fuel === 'boolean') data.inclusions.fuel = body.inclusions.fuel;
+    }
+
+    if (body.additionalFees && typeof body.additionalFees === 'object' && !Array.isArray(body.additionalFees)) {
+        data.additionalFees = {};
+        if (body.additionalFees.transport !== undefined) data.additionalFees.transport = body.additionalFees.transport;
+        if (body.additionalFees.operator !== undefined) data.additionalFees.operator = body.additionalFees.operator;
+    }
+
+    return data;
+};
+
 exports.createMachine = async (req, res, next) => {
     try {
-        const machineData = { ...req.body, ownerId: req.user._id };
+        const machineData = {
+            ...pickMachineFields(req.body),
+            ownerId: req.user._id,
+            status: 'DRAFT'
+        };
 
         // Ajouter les photos si uploadées
         if (req.files && req.files.length > 0) {
@@ -55,7 +95,7 @@ exports.updateMachine = async (req, res, next) => {
         const machine = await Machine.findOne({ _id: req.params.id, ownerId: req.user._id });
         if (!machine) return res.status(404).json({ error: 'Machine non trouvée ou accès refusé' });
 
-        Object.assign(machine, req.body);
+        Object.assign(machine, pickMachineFields(req.body));
 
         if (req.files && req.files.length > 0) {
             machine.photos = req.files.map(file => `/uploads/${file.filename}`);

@@ -48,14 +48,22 @@ exports.verifyUser = async (req, res, next) => {
     }
 };
 
+const machineStatuses = ['DRAFT', 'PENDING', 'PUBLISHED', 'UNAVAILABLE', 'SUSPENDED', 'ARCHIVED'];
+
 exports.updateMachineStatus = async (req, res, next) => {
     try {
         const { status } = req.body; // 'PUBLISHED' | 'SUSPENDED'
+        if (!machineStatuses.includes(status)) {
+            return res.status(400).json({ error: 'Statut de machine invalide' });
+        }
         const machine = await Machine.findByIdAndUpdate(
             req.params.id,
             { status },
-            { new: true }
+            { new: true, runValidators: true }
         );
+        if (!machine) {
+            return res.status(404).json({ error: 'Machine introuvable' });
+        }
         res.json({ message: 'Statut de la machine mis à jour', machine });
     } catch (error) {
         next(error);

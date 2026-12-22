@@ -21,4 +21,6 @@ const machineSchema = z.object({
     conditions: z.string().max(500).optional()
 });
 
-module.exports = { machineSchema };
+const machineUpdateSchema = machineSchema.partial();
+
+module.exports = { machineSchema, machineUpdateSchema };

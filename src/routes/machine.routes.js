@@ -1,10 +1,10 @@
 const express = require('express');
 const { YeriaUI } = require('@numerum-tech/yeriasdk');
 const { Machine } = require('../models');
-const { protect, authorize } = require('../middlewares/auth');
+const { protect, requireActiveAccount, authorize } = require('../middlewares/auth');
 const machineController = require('../controllers/machine.controller');
 const validate = require('../middlewares/validate');
-const { machineSchema } = require('../validations/machine.validation');
+const { machineSchema, machineUpdateSchema } = require('../validations/machine.validation');
 const upload = require('../middlewares/upload');
 const { serveYeriaView, serveYeriaFeedback } = require('../utils/yeria');
 
@@ -221,6 +221,7 @@ router.post(
         'Votre machine est enregistrée en brouillon. Elle apparaîtra au catalogue après publication.'
     ),
     protect,
+    requireActiveAccount,
     authorize('OWNER'),
     upload.array('photos', 5),
     (req, res, next) => {
@@ -234,10 +235,10 @@ router.post(
 );
 
 router.get('/machines', machineController.getPublicMachines);
-router.post('/machines', protect, authorize('OWNER'), upload.array('photos', 5), validate(machineSchema), machineController.createMachine);
+router.post('/machines', protect, requireActiveAccount, authorize('OWNER'), upload.array('photos', 5), validate(machineSchema), machineController.createMachine);
 router.get('/machines/my-machines', protect, authorize('OWNER'), machineController.getMyMachines);
-router.patch('/machines/:id', protect, authorize('OWNER'), upload.array('photos', 5), machineController.updateMachine);
-router.delete('/machines/:id', protect, authorize('OWNER'), machineController.deleteMachine);
+router.patch('/machines/:id', protect, requireActiveAccount, authorize('OWNER'), upload.array('photos', 5), validate(machineUpdateSchema), machineController.updateMachine);
+router.delete('/machines/:id', protect, requireActiveAccount, authorize('OWNER'), machineController.deleteMachine);
 
 router.buildMachineFormView = createMachineFormView;
 router.buildMachineSearchView = createMachineSearchView;
