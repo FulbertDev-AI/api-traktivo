@@ -405,7 +405,6 @@ router.all('/:actionCode', (req, res, next) => {
             'new_machine',
             'new_request',
             'my_orders',
-            'disputes',
             'about_traktivo',
             'catalog_add_machine',
             'catalog_reset_search',

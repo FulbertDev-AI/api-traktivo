@@ -86,7 +86,7 @@ describe('Yeria data and actor handling', () => {
         const view = await machineRoutes.buildCatalogView({ keyword: 'Introuvable' });
 
         expect(view.content.intro).toMatch(/Aucune machine disponible/);
-        expect(view.content.actions[0].title).toBe('Aucun résultat trouvé');
+        expect(view.content.actions).toEqual([]);
     });
 
     test('stores a machine under the authenticated provider', async () => {

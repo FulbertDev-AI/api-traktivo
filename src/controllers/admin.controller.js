@@ -1,4 +1,4 @@
-const { User, Machine, Order, Dispute, Request, Payment } = require('../models');
+const { User, Machine, Order, Dispute, Request, Payment, Quote } = require('../models');
 const toCsv = require('../utils/csv');
 
 const exportTypes = ['stats', 'users', 'machines', 'requests', 'orders', 'payments', 'disputes'];
@@ -86,11 +86,18 @@ exports.getAllUsers = async (req, res, next) => {
 exports.updateUserStatus = async (req, res, next) => {
     try {
         const { status } = req.body;
+        const validStatuses = ['PENDING', 'ACTIVE', 'SUSPENDED', 'CLOSED'];
+        if (!validStatuses.includes(status)) {
+            return res.status(400).json({ error: 'Statut utilisateur invalide' });
+        }
         const user = await User.findByIdAndUpdate(
             req.params.id,
             { status },
-            { new: true }
-        ).select('-password');
+            { new: true, runValidators: true }
+        );
+        if (!user) {
+            return res.status(404).json({ error: 'Utilisateur introuvable' });
+        }
         res.json({ message: 'Statut mis à jour', user });
     } catch (error) {
         next(error);
@@ -171,7 +178,14 @@ exports.getAllDisputes = async (req, res, next) => {
         const { page, limit, skip } = getPagination(req);
         const [disputes, total] = await Promise.all([
             Dispute.find()
-                .populate('orderId', 'reference')
+                .populate({
+                    path: 'orderId',
+                    select: 'reference',
+                    populate: [
+                        { path: 'farmerId', select: 'fullName' },
+                        { path: 'ownerId', select: 'fullName' }
+                    ]
+                })
                 .populate('reportedBy', 'fullName')
                 .sort({ createdAt: -1 })
                 .skip(skip)
@@ -184,7 +198,9 @@ exports.getAllDisputes = async (req, res, next) => {
                 ...dispute,
                 subject: dispute.category,
                 reporterName: dispute.reportedBy?.fullName || '—',
-                orderReference: dispute.orderId?.reference || '—'
+                orderReference: dispute.orderId?.reference || '—',
+                farmerName: dispute.orderId?.farmerId?.fullName || '—',
+                ownerName: dispute.orderId?.ownerId?.fullName || '—'
             })),
             total,
             page,
@@ -197,11 +213,19 @@ exports.getAllDisputes = async (req, res, next) => {
 
 exports.updateDisputeStatus = async (req, res, next) => {
     try {
+        const { status } = req.body;
+        const validStatuses = ['OPEN', 'UNDER_REVIEW', 'WAITING_INFO', 'RESOLVED', 'CLOSED'];
+        if (!validStatuses.includes(status)) {
+            return res.status(400).json({ error: 'Statut de litige invalide' });
+        }
         const dispute = await Dispute.findByIdAndUpdate(
             req.params.id,
-            { status: req.body.status },
-            { new: true }
+            { status },
+            { new: true, runValidators: true }
         );
+        if (!dispute) {
+            return res.status(404).json({ error: 'Litige introuvable' });
+        }
         res.json({ message: 'Statut du litige mis à jour', dispute });
     } catch (error) {
         next(error);
@@ -220,12 +244,27 @@ exports.getAllRequests = async (req, res, next) => {
                 .lean(),
             Request.countDocuments()
         ]);
+
+        // Regrouper les devis de toutes les demandes en une seule requête
+        // (évite une requête par demande).
+        const requestIds = requests.map((request) => request._id);
+        const quotes = await Quote.find({ requestId: { $in: requestIds } });
+        const quotesByRequest = new Map();
+        for (const quote of quotes) {
+            const key = quote.requestId.toString();
+            if (!quotesByRequest.has(key)) {
+                quotesByRequest.set(key, []);
+            }
+            quotesByRequest.get(key).push(quote);
+        }
+
         sendPaginated(res, {
             items: requests.map((request) => ({
                 ...request,
                 farmerName: request.farmerId?.fullName || '—',
                 machineType: request.workType,
-                location: request.fieldLocation?.locality || request.fieldLocation?.region
+                location: request.fieldLocation?.locality || request.fieldLocation?.region,
+                quotes: quotesByRequest.get(request._id.toString()) || [],
             })),
             total,
             page,

@@ -4,6 +4,10 @@ exports.createDispute = async (req, res, next) => {
     try {
         const { orderId, category, description, evidenceUrls } = req.body;
 
+        if (!orderId || !category || !description) {
+            return res.status(400).json({ error: 'Champs requis manquants : orderId, category et description sont obligatoires.' });
+        }
+
         const order = await Order.findById(orderId);
         if (!order) return res.status(404).json({ error: 'Commande introuvable' });
 
@@ -34,6 +38,10 @@ exports.createDispute = async (req, res, next) => {
 exports.updateDispute = async (req, res, next) => {
     try {
         const { status, adminDecision } = req.body;
+        const validStatuses = ['OPEN', 'UNDER_REVIEW', 'WAITING_INFO', 'RESOLVED', 'CLOSED'];
+        if (status && !validStatuses.includes(status)) {
+            return res.status(400).json({ error: 'Statut de litige invalide' });
+        }
         const dispute = await Dispute.findByIdAndUpdate(
             req.params.id,
             {
@@ -42,8 +50,11 @@ exports.updateDispute = async (req, res, next) => {
                 resolvedAt: status === 'RESOLVED' || status === 'CLOSED' ? new Date() : undefined,
                 resolvedBy: req.user._id
             },
-            { new: true }
+            { new: true, runValidators: true }
         );
+        if (!dispute) {
+            return res.status(404).json({ error: 'Litige introuvable' });
+        }
         res.json(dispute);
     } catch (error) {
         next(error);

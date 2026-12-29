@@ -120,17 +120,48 @@ app.use('/api/uploads', uploadRoutes);
 
 /**
  * =========================================================
+ * CONFIGURATION DU PROXY (adresse IP réelle du client)
+ * =========================================================
+ *
+ * Nombre de proxys de confiance, défini par variable d'environnement.
+ * Ne jamais utiliser true (tous les proxys) : on configure un nombre exact.
+ * X-Forwarded-For n'est pris en compte que dans la limite de ce nombre.
+ */
+app.set('trust proxy', parseInt(process.env.API_TRUST_PROXY || '0', 10));
+
+/**
+ * =========================================================
  * RATE LIMITING
  * =========================================================
  *
  * Les fichiers statiques ne passent pas par ce middleware.
+ *
+ * - Limite globale : 1000 requêtes / 15 min (toutes routes).
+ * - Limite stricte sur la connexion : 5 requêtes / 15 min sur /api/auth/login.
+ * - Réponse 429 en JSON ({ error }) pour être lisible par le front.
  */
-app.use(
-    rateLimit({
-        windowMs: 15 * 60 * 1000,
-        max: 100
-    })
-);
+const globalLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 1000,
+    handler: (req, res) => {
+        res.status(429).json({ error: 'Trop de demandes, attendez quelques minutes' });
+    },
+    standardHeaders: true,
+    legacyHeaders: false,
+});
+
+const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    handler: (req, res) => {
+        res.status(429).json({ error: 'Trop de demandes, attendez quelques minutes' });
+    },
+    standardHeaders: true,
+    legacyHeaders: false,
+});
+
+app.use(globalLimiter);
+app.use('/api/auth/login', authLimiter);
 
 /**
  * =========================================================
@@ -214,14 +245,7 @@ app.use(
  * GESTIONNAIRE D'ERREURS GLOBAL
  * =========================================================
  */
-
-app.use((err, req, res, next) => {
-    console.error('[API ERROR]', err.stack || err);
-
-    res.status(err.status || 500).json({
-        error: err.message || 'Erreur serveur interne'
-    });
-});
+app.use(require('./middlewares/errorHandler'));
 
 /**
  * Export de l'application Express.

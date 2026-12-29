@@ -31,8 +31,25 @@ exports.getMyRequests = async (req, res, next) => {
     try {
         const requests = await Request.find({ farmerId: req.user._id })
             .sort({ createdAt: -1 })
-            .populate('requestLines'); // Nécessite un petit ajustement du modèle Request si on veut peupler, ou on fait une requête séparée
-        res.json(requests);
+            .lean();
+
+        // RequestLine référence Request via requestId (le schéma Request n'a pas de champ requestLines).
+        // On charge les lignes par une requête séparée, uniquement si des demandes existent.
+        const requestIds = requests.map((request) => request._id);
+        let linesByRequest = new Map();
+        if (requestIds.length > 0) {
+            const lines = await RequestLine.find({ requestId: { $in: requestIds } }).lean();
+            for (const line of lines) {
+                const key = line.requestId.toString();
+                if (!linesByRequest.has(key)) linesByRequest.set(key, []);
+                linesByRequest.get(key).push(line);
+            }
+        }
+
+        res.json(requests.map((request) => ({
+            ...request,
+            requestLines: linesByRequest.get(request._id.toString()) || [],
+        })));
     } catch (error) {
         next(error);
     }

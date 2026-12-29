@@ -1,3 +1,4 @@
+const multer = require('multer');
 const errorHandler = (err, req, res, next) => {
     console.error(`[ERREUR] ${req.method} ${req.url} :`, err.message);
 
