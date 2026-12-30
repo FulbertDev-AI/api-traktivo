@@ -38,6 +38,7 @@ service-account*.json
 *.token
 tokens.json
 t.bin                  # binaire local (clé/token ?)
+service_public.pem     # clé publique précédemment trackée par erreur
 
 # --- Données locales, uploads, caches, BDD locales -----------
 uploads/
